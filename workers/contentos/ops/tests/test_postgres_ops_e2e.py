@@ -422,15 +422,15 @@ def test_live_api_auth_no_contradiction_and_actions(pg_db_url: str, monkeypatch:
     assert r_resume.status_code == 200
     assert r_resume.json()["heartbeat"]["status"] == "running"
 
-    # 5. Without LABEL_TOKEN, non-loopback Host or non-loopback client IP is refused (403), while loopback succeeds
+    # 5. Without a passkey session or CLI token, every live /api/v1/* route refuses with 401 (even on loopback)
     monkeypatch.delenv("LABEL_TOKEN", raising=False)
     evil_client = TestClient(api_module.app, base_url="http://evil.example", client=("127.0.0.1", 50000))
-    assert evil_client.get("/api/v1/home").status_code == 403
+    assert evil_client.get("/api/v1/home").status_code == 401
     remote_client = TestClient(api_module.app, base_url="http://127.0.0.1:8000", client=("198.51.100.9", 50000))
-    assert remote_client.get("/api/v1/home").status_code == 403
+    assert remote_client.get("/api/v1/home").status_code == 401
 
     loopback_client = TestClient(api_module.app, base_url="http://127.0.0.1:8000", client=("127.0.0.1", 50000))
-    assert loopback_client.get("/api/v1/home").status_code == 200
+    assert loopback_client.get("/api/v1/home").status_code == 401
 
     # 6. Labelling page still works untouched on loopback
     lbl_resp = loopback_client.get("/label")

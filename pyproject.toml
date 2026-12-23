@@ -18,6 +18,8 @@ dependencies = [
   "httpx>=0.27",
   "jsonschema>=4.23",
   "cryptography>=43",
+  "webauthn>=2.5,<3",
+  "boto3>=1.35,<2",
 ]
 
 [project.optional-dependencies]
