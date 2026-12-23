@@ -86,6 +86,19 @@ python -m contentos.youtube connect --channel "Name" --google-account you@exampl
 
 A new channel starts paused; the factory switch on the home screen starts it.
 
+## Gemini packets
+
+Packaging and script drafts can come from the Gemini app in place of the paid model call. Sign in, open
+`/gemini` (linked from `/intake`), tap **Copy for Gemini**, run the prompt in Gemini, paste the whole answer
+back and tap **Save packet**. A packet is refused unless its step and input ID match the video's current input
+and its output passes the step's schema. ContentOS never calls Gemini.
+
+- Packaging can be pasted while a video is `queued` or `packaging`, a script while it is `scripting`.
+- With `ANTHROPIC_API_KEY` set, a step runs as soon as the worker reaches it, so pause the channel first if
+  you mean to supply it by hand (new channels start paused).
+- Only these two drafts are covered. The critiques that follow still need a model key.
+- Shorts cut from an episode take no packets.
+
 ## Labelling
 
 1. Add strong human narration to compare against (at least 3 of each):

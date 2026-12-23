@@ -6,6 +6,7 @@ import {
   ArrowLeft,
   BookOpen,
   CheckCircle2,
+  ClipboardPaste,
   Film,
   KeyRound,
   Link2,
@@ -382,6 +383,13 @@ export default function IntakePage() {
           >
             <ArrowLeft className="h-4 w-4" />
             Home
+          </Link>
+          <Link
+            href="/gemini"
+            className="ml-auto inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"
+          >
+            <ClipboardPaste className="h-3.5 w-3.5" />
+            Gemini packets
           </Link>
           <Link
             href="/signin"

@@ -130,25 +130,31 @@ class ModelRouter:
         spec = TASKS[task]
         data = payload.model_dump(mode="json") if isinstance(payload, BaseModel) else payload
         models = self.models_for(task)
-        if not models:
-            raise ProviderUnavailable(f"no provider is configured for tier {spec.tier}")
-        input_hash = digest({
-            "task": task, "v": spec.version, "system": spec.system, "payload": data, "prefix": prefix,
-            "output": output.model_json_schema(), "model": models[0],
-            # Results from a fake must never be replayed to a real caller.
-            "fake": self.provider_for(models[0]).is_fake,
-        })
         step = f"llm:{task}"
-        row = self.conn.execute(
-            "SELECT output FROM job_steps WHERE video_id IS NOT DISTINCT FROM %s AND step = %s "
-            "AND input_hash = %s AND status = 'succeeded'", (video_id, step, input_hash)).fetchone()
-        if row:
-            return output.model_validate(row["output"])
-
+        # A pasted packet needs no provider, so it is looked for before one is required.
+        hashes = []
         if spec.gemini_allowed:
-            result = self._gemini(spec, output, input_hash, video_id, topic_id)
+            hashes.append(packet_hash(spec, data, output, prefix))
+            result = self._gemini(spec, output, hashes[0], video_id, topic_id)
             if result is not None:
                 return result
+        input_hash = None
+        if models:
+            input_hash = digest({
+                "task": task, "v": spec.version, "system": spec.system, "payload": data, "prefix": prefix,
+                "output": output.model_json_schema(), "model": models[0],
+                # Results from a fake must never be replayed to a real caller.
+                "fake": self.provider_for(models[0]).is_fake,
+            })
+            hashes.append(input_hash)
+        if hashes:
+            row = self.conn.execute(
+                "SELECT output FROM job_steps WHERE video_id IS NOT DISTINCT FROM %s AND step = %s "
+                "AND input_hash = ANY (%s::text[]) AND status = 'succeeded'", (video_id, step, hashes)).fetchone()
+            if row:
+                return output.model_validate(row["output"])
+        if not models:
+            raise ProviderUnavailable(f"no provider is configured for tier {spec.tier}")
 
         prompt = json.dumps(data, sort_keys=True, ensure_ascii=False)
         system = system_prompt(spec, output)
@@ -311,6 +317,12 @@ class ModelRouter:
             self.conn.execute("UPDATE gemini_packets SET consumed_at = now() WHERE id = %s", (packet["id"],))
             self._store(video_id, step, input_hash, result)
         return result
+
+
+def packet_hash(spec: TaskSpec, data: Any, output: type[BaseModel], prefix: str = "") -> str:
+    """What a pasted packet answers. No model is in it: the same paste is good with or without a key."""
+    return digest({"task": spec.name, "v": spec.version, "system": spec.system, "payload": data, "prefix": prefix,
+                   "output": output.model_json_schema()})
 
 
 def system_prompt(spec: TaskSpec, output: type[BaseModel]) -> str:

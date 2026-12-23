@@ -14,6 +14,7 @@ from contentos.auth import SESSION_COOKIE, PasskeyService
 from contentos.quality import gold
 from contentos.signing import usable
 from contentos_api.auth_routes import create_auth_router
+from contentos_api.gemini_routes import create_gemini_router
 from contentos_api.intake_routes import create_intake_router
 from contentos_api.phone_routes import create_phone_api_router, mount_telegram_from_env
 from contentos_api.rate_limit import AuthRateLimiter
@@ -38,6 +39,7 @@ PUBLIC_API_PATHS = frozenset(
 app = FastAPI(title="ContentOS", docs_url=None, redoc_url=None, openapi_url=None)
 app.include_router(create_auth_router())
 app.include_router(create_intake_router())
+app.include_router(create_gemini_router())
 app.include_router(create_phone_api_router())
 mount_telegram_from_env(app)
 
