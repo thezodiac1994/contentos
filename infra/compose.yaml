@@ -1,0 +1,46 @@
+# Development stack for this slice: the database, the migrations and the labelling page.
+# Redis, the Celery workers, the PWA and Caddy join when a slice needs them (spec section 3.2).
+# Run from the repository root: docker compose --env-file .env -f infra/compose.yaml up --build
+name: contentos
+
+x-app: &app
+  build: { context: .., dockerfile: infra/Dockerfile }
+  image: contentos/worker:dev
+  init: true
+  environment: &env
+    DATABASE_URL: postgresql://contentos:${POSTGRES_PASSWORD:?set in .env}@postgres:5432/contentos
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: contentos
+      POSTGRES_DB: contentos
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+    volumes: ["pg:/var/lib/postgresql/data"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U contentos"], interval: 5s, retries: 12 }
+  migrate:
+    <<: *app
+    command: python -m contentos.db migrate
+    depends_on:
+      postgres: { condition: service_healthy }
+  api:
+    <<: *app
+    command: python -m contentos_api
+    restart: unless-stopped
+    environment:
+      <<: *env
+      HOST: 0.0.0.0
+      LABEL_TOKEN: ${LABEL_TOKEN:?set in .env}
+      LABELLER: ${LABELLER:-owner}
+    ports: ["127.0.0.1:8000:8000"]
+    volumes: ["../gold:/app/gold"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/healthz"]
+      interval: 30s
+      retries: 3
+
+volumes: { pg: {} }
