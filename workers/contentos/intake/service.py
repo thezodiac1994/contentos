@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-import os
 import time
 from typing import Any
 from urllib.parse import urlparse
@@ -14,10 +13,12 @@ from jsonschema import Draft202012Validator
 
 from contentos import db
 from contentos.db import ROOT
+from contentos.signing import signing_secret as secret_bytes
 
 SCHEMA_PATH = ROOT / "packages" / "contracts" / "schemas" / "show_bible.schema.json"
 VALID_VIDEO_KINDS = ("long_form", "derivative_short", "trending_short")
 VALID_TRACKS = ("niche", "trends")
+MAX_EXCERPT = 4000
 
 
 class IntakeError(ValueError):
@@ -46,7 +47,13 @@ def _validate_sources(sources: list[dict[str, Any]]) -> list[dict[str, str]]:
         if parsed.scheme not in ("http", "https") or not parsed.netloc:
             raise IntakeError(f"Invalid source URL (must be http/https): {url!r}")
         title = str(item.get("title", "")).strip() or parsed.netloc
-        cleaned.append({"url": url, "title": title})
+        source = {"url": url, "title": title}
+        # The passage a figure in the script is traced to; without it no number can cite this source.
+        if excerpt := str(item.get("excerpt") or "").strip():
+            if len(excerpt) > MAX_EXCERPT:
+                raise IntakeError(f"A source excerpt is over {MAX_EXCERPT} characters")
+            source["excerpt"] = excerpt
+        cleaned.append(source)
     return cleaned
 
 
@@ -55,12 +62,7 @@ class IntakeService:
 
     def __init__(self, *, db_url: str | None = None, signing_secret: str | None = None) -> None:
         self._db_url = db_url
-        self._secret = (
-            signing_secret
-            or os.environ.get("CONTENTOS_SIGNING_SECRET")
-            or os.environ.get("LABEL_TOKEN")
-            or "dev-local-intake-secret"
-        ).encode("utf-8")
+        self._secret = signing_secret
 
     def _connect(self):
         return db.connect(self._db_url)
@@ -75,8 +77,8 @@ class IntakeService:
             raise IntakeError(f"show_bible validation failed at {loc}: {first.message}")
 
     def _sign_channel_confirmation(self, show_bible: dict[str, Any], track: str, exp: int) -> str:
-        payload = f"{track}:{_canonical_json(show_bible)}:{exp}".encode("utf-8")
-        digest = hmac.new(self._secret, payload, hashlib.sha256).hexdigest()
+        payload = f"channel:{track}:{_canonical_json(show_bible)}:{exp}".encode("utf-8")
+        digest = hmac.new(secret_bytes(self._secret), payload, hashlib.sha256).hexdigest()
         return f"{exp}.{digest}"
 
     def _verify_channel_confirmation(
@@ -93,7 +95,7 @@ class IntakeService:
         if exp < current:
             raise IntakeError("Confirmation token expired; preview the channel again to confirm")
         expected = self._sign_channel_confirmation(show_bible, track, exp).split(".", 1)[1]
-        if not hmac.compare_digest(expected, sig):
+        if not hmac.compare_digest(expected.encode(), sig.encode()):
             raise IntakeError("Confirmation token does not match the submitted show bible")
 
     def prepare_channel_from_bible(
@@ -104,6 +106,17 @@ class IntakeService:
         ttl_seconds: int = 600,
     ) -> dict[str, Any]:
         """Validate a show bible and issue a short-lived structural confirmation token."""
+        summary = self.channel_summary(show_bible, track=track)
+        exp = int(time.time()) + ttl_seconds
+        return {
+            "confirmation_required": True,
+            "confirmation_token": self._sign_channel_confirmation(show_bible, summary["track"], exp),
+            "expires_at_epoch": exp,
+            "summary": summary,
+        }
+
+    def channel_summary(self, show_bible: dict[str, Any], *, track: str = "niche") -> dict[str, Any]:
+        """What adding this channel would do. The command line confirms with a flag, so needs no token."""
         self.validate_show_bible(show_bible)
         clean_track = track.strip().lower()
         if clean_track not in VALID_TRACKS:
@@ -117,25 +130,18 @@ class IntakeService:
             if exists is not None:
                 raise IntakeError(f"Channel {brand_name!r} already exists")
 
-        exp = int(time.time()) + ttl_seconds
-        token = self._sign_channel_confirmation(show_bible, clean_track, exp)
         return {
-            "confirmation_required": True,
-            "confirmation_token": token,
-            "expires_at_epoch": exp,
-            "summary": {
-                "show_id": show_bible["show"]["id"],
-                "brand_name": brand_name,
-                "description": show_bible["show"]["description"],
-                "track": clean_track,
-                "voice_id": show_bible["voice_id"],
-                "target_wpm": show_bible["target_wpm"],
-                "visual_style": show_bible["visual_template"].get("style", "inferred"),
-                "warning": (
-                    "Adding a channel is a structural action. It creates a new channel, "
-                    "default series, and Show Bible v1 in paused mode."
-                ),
-            },
+            "show_id": show_bible["show"]["id"],
+            "brand_name": brand_name,
+            "description": show_bible["show"]["description"],
+            "track": clean_track,
+            "voice_id": show_bible["voice_id"],
+            "target_wpm": show_bible["target_wpm"],
+            "visual_style": show_bible["visual_template"].get("style", "inferred"),
+            "warning": (
+                "Adding a channel is a structural action. It creates a new channel, "
+                "default series, and Show Bible v1 in paused mode."
+            ),
         }
 
     def confirm_create_channel(

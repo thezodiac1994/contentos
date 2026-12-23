@@ -7,6 +7,7 @@ import json
 import os
 import re
 import secrets
+import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -71,7 +72,7 @@ def _slugify_handle(name: str) -> str:
 
 
 def _format_setup_code() -> str:
-    # 16 bytes -> 128 bits of entropy, formatted cleanly for typing on a phone.
+    # 64 bits, grouped for typing on a phone; it lasts minutes and works once.
     raw = secrets.token_hex(8).upper()
     return f"{raw[0:4]}-{raw[4:8]}-{raw[8:12]}-{raw[12:16]}"
 
@@ -107,6 +108,10 @@ class PasskeyService:
 
         with self._connect() as conn, conn.transaction():
             cnt = int(conn.execute("SELECT count(*) AS cnt FROM auth_users").fetchone()["cnt"])
+            if purpose in ("first_user", "second_user") and conn.execute(
+                    "SELECT 1 FROM auth_users WHERE handle = %s",
+                    (_slugify_handle(handle or display_name or ""),)).fetchone():
+                raise AuthError("That name is already taken")
             if purpose == "first_user":
                 if cnt > 0:
                     raise AuthError("First user already exists; use invite or add_device instead")
@@ -229,7 +234,7 @@ class PasskeyService:
                 exclude_credentials=exclude or None,
                 authenticator_selection=AuthenticatorSelectionCriteria(
                     resident_key=ResidentKeyRequirement.PREFERRED,
-                    user_verification=UserVerificationRequirement.PREFERRED,
+                    user_verification=UserVerificationRequirement.REQUIRED,
                 ),
             )
 
@@ -255,31 +260,29 @@ class PasskeyService:
         credential: dict[str, Any],
         device_name: str = "",
         expected_origins: list[str] | None = None,
+        current_user: SessionUser | None = None,
         now: datetime | None = None,
     ) -> tuple[SessionUser, str]:
         """Verify WebAuthn registration response, persist credential, and issue a session."""
         current = now or datetime.now(timezone.utc)
         origins = expected_origins or [self.config.rp_origin]
+        ch = self._spend_challenge(challenge_id, "register", current)
+        if ch is None:
+            raise AuthError("Registration challenge is invalid, used, or expired")
+        # Without a setup code the challenge belongs to the signed-in person who asked for it.
+        if ch["setup_code_hash"] is None and (current_user is None or str(ch["user_id"]) != current_user.user_id):
+            raise AuthError("Sign in again to add this device")
 
         with self._connect() as conn, conn.transaction():
-            ch = conn.execute(
-                """
-                UPDATE auth_challenges
-                   SET used_at = %s
-                 WHERE id = %s AND purpose = 'register' AND used_at IS NULL AND expires_at > %s
-                RETURNING id, challenge, user_id, setup_code_hash
-                """,
-                (current, challenge_id, current),
-            ).fetchone()
-            if ch is None:
-                raise AuthError("Registration challenge is invalid, used, or expired")
-
+            # One registration at a time, so the two-person limit cannot be raced past.
+            conn.execute("SELECT pg_advisory_xact_lock(hashtext('contentos.auth.register'))")
             try:
                 verified = webauthn.verify_registration_response(
                     credential=credential,
                     expected_challenge=bytes(ch["challenge"]),
                     expected_rp_id=self.config.rp_id,
                     expected_origin=origins,
+                    require_user_verification=True,
                 )
             except Exception as exc:
                 raise AuthError(f"Passkey registration failed: {exc}") from exc
@@ -340,6 +343,18 @@ class PasskeyService:
 
             return self._create_session_in_tx(conn, user_id, current)
 
+    def _spend_challenge(self, challenge_id: str, purpose: str, now: datetime) -> dict[str, Any] | None:
+        """Mark a challenge used, in its own transaction: a failed attempt must not hand it back."""
+        try:
+            key = uuid.UUID(challenge_id)
+        except ValueError:
+            return None
+        with self._connect() as conn:
+            return conn.execute(
+                "UPDATE auth_challenges SET used_at = %s WHERE id = %s AND purpose = %s AND used_at IS NULL "
+                "AND expires_at > %s RETURNING id, challenge, user_id, setup_code_hash",
+                (now, key, purpose, now)).fetchone()
+
     def begin_authentication(self, *, now: datetime | None = None) -> dict[str, Any]:
         """Return WebAuthn assertion options for any registered passkey."""
         current = now or datetime.now(timezone.utc)
@@ -353,7 +368,7 @@ class PasskeyService:
             options = webauthn.generate_authentication_options(
                 rp_id=self.config.rp_id,
                 allow_credentials=allow,
-                user_verification=UserVerificationRequirement.PREFERRED,
+                user_verification=UserVerificationRequirement.REQUIRED,
             )
             ch_row = conn.execute(
                 """
@@ -385,26 +400,22 @@ class PasskeyService:
         raw_id = credential.get("rawId") or credential.get("id")
         if not isinstance(raw_id, str) or not raw_id:
             raise AuthError("Missing credential id")
-        cred_id_bytes = base64url_to_bytes(raw_id)
+        try:
+            cred_id_bytes = base64url_to_bytes(raw_id)
+        except ValueError as exc:
+            raise AuthError("Unknown passkey credential") from exc
+        ch = self._spend_challenge(challenge_id, "authenticate", current)
+        if ch is None:
+            raise AuthError("Authentication challenge is invalid, used, or expired")
 
         with self._connect() as conn, conn.transaction():
-            ch = conn.execute(
-                """
-                UPDATE auth_challenges
-                   SET used_at = %s
-                 WHERE id = %s AND purpose = 'authenticate' AND used_at IS NULL AND expires_at > %s
-                RETURNING id, challenge
-                """,
-                (current, challenge_id, current),
-            ).fetchone()
-            if ch is None:
-                raise AuthError("Authentication challenge is invalid, used, or expired")
 
             cred_row = conn.execute(
                 """
                 SELECT credential_id, user_id, public_key, sign_count
                   FROM auth_credentials
                  WHERE credential_id = %s
+                   FOR UPDATE
                 """,
                 (cred_id_bytes,),
             ).fetchone()
@@ -419,6 +430,7 @@ class PasskeyService:
                     expected_origin=origins,
                     credential_public_key=bytes(cred_row["public_key"]),
                     credential_current_sign_count=int(cred_row["sign_count"]),
+                    require_user_verification=True,
                 )
             except Exception as exc:
                 raise AuthError(f"Passkey sign-in failed: {exc}") from exc

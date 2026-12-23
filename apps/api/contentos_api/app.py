@@ -12,6 +12,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTex
 from contentos import db
 from contentos.auth import SESSION_COOKIE, PasskeyService
 from contentos.quality import gold
+from contentos.signing import usable
 from contentos_api.auth_routes import create_auth_router
 from contentos_api.intake_routes import create_intake_router
 from contentos_api.phone_routes import create_phone_api_router, mount_telegram_from_env
@@ -46,18 +47,15 @@ def _extract_cli_token(request: Request) -> str:
     return request.headers.get("x-api-token", "").strip()
 
 
-def _origin_allowed(request: Request) -> bool:
+def _cross_site(request: Request) -> bool:
+    """Spec 10.4. Browsers name the origin of every state-changing request, and only ours may send one.
+    A request without an Origin is a script's; it must not be able to spend a browser's cookie.
+    """
     origin = request.headers.get("origin")
-    if not origin:
-        return True
-    req_netloc = urlsplit(origin).netloc
-    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or ""
-    rp_origin = os.environ.get("CONTENTOS_RP_ORIGIN", "").strip()
-    if req_netloc == host:
-        return True
-    if rp_origin and origin.rstrip("/") == rp_origin.rstrip("/"):
-        return True
-    return False
+    if origin is None:
+        return SESSION_COOKIE in request.cookies
+    ours = os.environ.get("CONTENTOS_RP_ORIGIN", "").strip() or "http://localhost:3000"
+    return origin.rstrip("/") != ours.rstrip("/")
 
 
 @app.middleware("http")
@@ -69,7 +67,7 @@ async def guard(request: Request, call_next):
     if path == "/webhooks/telegram" or path.startswith("/webhooks/telegram/"):
         return await call_next(request)
     if path.startswith("/api/v1/"):
-        if request.method in ("POST", "PUT", "PATCH", "DELETE") and not _origin_allowed(request):
+        if request.method in ("POST", "PUT", "PATCH", "DELETE") and _cross_site(request):
             return JSONResponse({"detail": "cross-site request refused"}, 403)
         if path in PUBLIC_API_PATHS:
             return await call_next(request)
@@ -87,14 +85,10 @@ async def guard(request: Request, call_next):
                 return await call_next(request)
 
         # 2. Bearer / X-API-Token for command-line use only (never cookie, no loopback bypass).
-        cli_secret = (
-            os.environ.get("CONTENTOS_CLI_TOKEN")
-            or os.environ.get("CONTENTOS_API_TOKEN")
-            or os.environ.get("LABEL_TOKEN")
-            or ""
-        ).strip()
+        # LABEL_TOKEN is not accepted: it travels in links, and this one can invite a second person.
+        cli_secret = (os.environ.get("CONTENTOS_CLI_TOKEN") or os.environ.get("CONTENTOS_API_TOKEN") or "").strip()
         bearer = _extract_cli_token(request)
-        if cli_secret and bearer and hmac.compare_digest(bearer.encode(), cli_secret.encode()):
+        if usable(cli_secret) and bearer and hmac.compare_digest(bearer.encode(), cli_secret.encode()):
             request.state.session_user = None
             request.state.actor = "cli"
             return await call_next(request)
@@ -114,7 +108,8 @@ async def guard(request: Request, call_next):
     given = request.query_params.get("token")
     if given and hmac.compare_digest(given.encode(), token.encode()):
         response = RedirectResponse(request.url.path, 303)
-        response.set_cookie(COOKIE, token, httponly=True, samesite="strict", max_age=30 * 86400)
+        secure = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
+        response.set_cookie(COOKIE, token, httponly=True, samesite="strict", secure=secure, max_age=30 * 86400)
         return response
     if not hmac.compare_digest(request.cookies.get(COOKIE, "").encode(), token.encode()):
         return PlainTextResponse("open the link that includes ?token=", 403)

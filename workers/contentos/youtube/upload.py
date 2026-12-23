@@ -27,6 +27,7 @@ from contentos.db import ROOT
 from contentos.pipeline.machine import Advance, Context, Defer, Hold, TransientError, renew
 from contentos.pipeline.voices import is_fake_youtube, stand_in_voices
 from contentos.router.router import digest
+from contentos.storage import LocalObjectStore, ObjectStore, object_store_from_env
 
 from .api import ApiError, AuthRequired, Channel, Endpoints, OAuthClient, QuotaExhausted, send
 from .vault import Vault
@@ -45,18 +46,20 @@ class Settings:
     client: OAuthClient
     endpoints: Endpoints = field(default_factory=Endpoints)
     object_dir: Path = field(default_factory=lambda: Path(
-        os.environ.get("CONTENTOS_OBJECT_DIR", ROOT / "data" / "objects")))
+        os.environ.get("CONTENTOS_OBJECT_DIR") or ROOT / "data" / "objects"))
     chunk_bytes: int = 32 * CHUNK_UNIT
     gap: timedelta = timedelta(minutes=30)
     http: object = send
+    store: ObjectStore | None = None  # where masters are; the local object directory unless given
 
     def __post_init__(self):
         if self.chunk_bytes <= 0 or self.chunk_bytes % CHUNK_UNIT:
             raise ValueError("chunk_bytes must be a multiple of 256 KiB")
+        self.store = self.store or LocalObjectStore(self.object_dir)
 
     @classmethod
     def from_env(cls) -> "Settings":
-        return cls(Vault.from_env(), OAuthClient.from_env(),
+        return cls(Vault.from_env(), OAuthClient.from_env(), store=object_store_from_env(),
                    gap=timedelta(minutes=float(os.environ.get("CONTENTOS_UPLOAD_GAP_MINUTES", "30"))))
 
     def channel(self, conn, channel_id) -> Channel:
@@ -86,15 +89,30 @@ def waits(ctx: Context):
         raise
 
 
-def checked_file(ctx: Context, settings: Settings, key: str | None, sha256: str, what: str) -> Path:
-    """The file on disk must be the one the ledger and the gates approved."""
-    path = (settings.object_dir / (key or "")).resolve()
-    if not key or not path.is_relative_to(settings.object_dir.resolve()) or not path.is_file():
+def checked_file(path: Path | None, sha256: str, what: str) -> Path:
+    """The file must be the one the ledger and the gates approved."""
+    if path is None or not path.is_file():
         raise Hold("quality_floor", f"{what} file is missing")
     with path.open("rb") as f:
         if hashlib.file_digest(f, "sha256").hexdigest() != sha256:
             raise Hold("provenance", f"{what} file does not match its recorded hash")
     return path
+
+
+def stored_file(settings: Settings, key: str | None) -> Path | None:
+    """A master from the object store, as a local file."""
+    if not key:
+        return None
+    try:
+        return settings.store.local_path(key, settings.object_dir / "cache")
+    except (FileNotFoundError, ValueError):
+        return None
+
+
+def object_file(settings: Settings, key: str | None) -> Path | None:
+    """A file the worker keeps beside itself, such as a thumbnail."""
+    path = (settings.object_dir / (key or "")).resolve()
+    return path if key and path.is_relative_to(settings.object_dir.resolve()) else None
 
 
 def assert_publishable(ctx: Context, endpoints: Endpoints) -> None:
@@ -162,7 +180,8 @@ class Uploader:
         if not video["youtube_channel_id"] or not video["autopilot_consent_at"]:
             raise Defer(timedelta(hours=1), "the channel is not connected")
         assert_publishable(ctx, self.settings.endpoints)
-        path = checked_file(ctx, self.settings, video["master_object_key"], video["master_sha256"], "master video")
+        path = checked_file(stored_file(self.settings, video["master_object_key"]), video["master_sha256"],
+                            "master video")
         channel = self.settings.channel(ctx.conn, video["channel_id"])
 
         for _ in range(MAX_UPLOAD_ATTEMPTS):
@@ -414,7 +433,7 @@ class Uploader:
                             "AND input_hash = %s AND status = 'succeeded'", key).fetchone():
             return
         ctx.conn.execute("SELECT assert_provenance(%s)", (ctx.video["id"],))
-        path = checked_file(ctx, self.settings, asset["object_key"], asset["sha256"], "thumbnail")
+        path = checked_file(object_file(self.settings, asset["object_key"]), asset["sha256"], "thumbnail")
         data = path.read_bytes()
         kind = ("image/png" if data.startswith(b"\x89PNG") else
                 "image/jpeg" if data.startswith(b"\xff\xd8\xff") else None)

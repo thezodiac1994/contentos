@@ -19,7 +19,7 @@ _FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 
 
 def object_dir() -> Path:
-    return Path(os.environ.get("CONTENTOS_OBJECT_DIR", ROOT / "data" / "objects"))
+    return Path(os.environ.get("CONTENTOS_OBJECT_DIR") or ROOT / "data" / "objects")
 
 
 def _font(size: int):

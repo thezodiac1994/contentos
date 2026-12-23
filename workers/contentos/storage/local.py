@@ -5,12 +5,12 @@ from __future__ import annotations
 import hashlib
 import hmac
 import mimetypes
-import os
 import shutil
 import time
 from pathlib import Path
 from urllib.parse import urlencode
 
+from contentos.signing import signing_secret as secret_bytes
 from contentos.storage.base import StoredObjectMeta
 
 
@@ -34,12 +34,8 @@ class LocalObjectStore:
     ) -> None:
         self.root_dir = Path(root_dir).resolve()
         self.root_dir.mkdir(parents=True, exist_ok=True)
-        self._secret = (
-            signing_secret
-            or os.environ.get("CONTENTOS_SIGNING_SECRET")
-            or os.environ.get("LABEL_TOKEN")
-            or "dev-local-signing-secret"
-        ).encode("utf-8")
+        # Read only when a link is made or checked: the worker stores files and never signs.
+        self._secret = signing_secret
         self._signed_url_base = signed_url_base.rstrip("/")
 
     def resolve_path(self, key: str) -> Path:
@@ -79,6 +75,17 @@ class LocalObjectStore:
             raise FileNotFoundError(key)
         return target.read_bytes()
 
+    def get_file(self, key: str, path: Path) -> None:
+        source = self.resolve_path(key)
+        if not source.is_file():
+            raise FileNotFoundError(key)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, path)
+
+    def local_path(self, key: str, cache: Path) -> Path:
+        """A readable file for `key`. Local storage already is one."""
+        return self.resolve_path(key)
+
     def stat(self, key: str) -> StoredObjectMeta:
         clean = _clean_key(key)
         target = self.resolve_path(clean)
@@ -103,8 +110,8 @@ class LocalObjectStore:
             target.unlink()
 
     def _sign(self, clean_key: str, exp: int) -> str:
-        msg = f"{clean_key}:{exp}".encode("utf-8")
-        return hmac.new(self._secret, msg, hashlib.sha256).hexdigest()
+        msg = f"media:{clean_key}:{exp}".encode("utf-8")
+        return hmac.new(secret_bytes(self._secret), msg, hashlib.sha256).hexdigest()
 
     def signed_get_url(
         self, key: str, *, ttl_seconds: int = 300, now_ts: int | None = None
@@ -125,7 +132,7 @@ class LocalObjectStore:
         if exp < current:
             raise PermissionError("Signed media link expired")
         expected = self._sign(clean, exp)
-        if not hmac.compare_digest(expected, sig):
+        if not hmac.compare_digest(expected.encode(), sig.encode()):
             raise PermissionError("Invalid media signature")
         target = self.resolve_path(clean)
         if not target.is_file():

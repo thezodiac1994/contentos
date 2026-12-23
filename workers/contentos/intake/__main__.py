@@ -43,7 +43,8 @@ def main(argv: list[str] | None = None) -> int:
         "--source",
         action="append",
         required=True,
-        help="Source URL (repeatable; optional 'Title|https://...' format)",
+        help="Source (repeatable): URL, 'Title|URL' or 'Title|URL|quoted passage'. Figures in a script "
+             "can only be traced to a source that has its passage.",
     )
     p_top.add_argument("--actor", default="cli")
 
@@ -61,9 +62,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.cmd == "add-channel":
             bible = json.loads(Path(args.bible).read_text(encoding="utf-8"))
-            preview = service.prepare_channel_from_bible(bible, track=args.track)
+            summary = service.channel_summary(bible, track=args.track)
             if not args.confirm:
-                print(json.dumps(preview["summary"], indent=2))
+                print(json.dumps(summary, indent=2))
                 print(
                     "\nRefused without explicit structural confirmation. Re-run with --confirm.",
                     file=sys.stderr,
@@ -84,8 +85,8 @@ def main(argv: list[str] | None = None) -> int:
             sources = []
             for raw in args.source:
                 if "|" in raw:
-                    title, url = raw.split("|", 1)
-                    sources.append({"title": title.strip(), "url": url.strip()})
+                    title, url, *excerpt = raw.split("|", 2)
+                    sources.append({"title": title.strip(), "url": url.strip(), "excerpt": "".join(excerpt)})
                 else:
                     sources.append({"url": raw.strip()})
             created = service.add_topic(

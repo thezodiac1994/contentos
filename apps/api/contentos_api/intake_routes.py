@@ -25,6 +25,7 @@ class ConfirmChannelRequest(BaseModel):
 class SourceLink(BaseModel):
     url: str = Field(min_length=1, max_length=2048)
     title: str = Field(default="", max_length=240)
+    excerpt: str = Field(default="", max_length=4000)
 
 
 class AddTopicRequest(BaseModel):

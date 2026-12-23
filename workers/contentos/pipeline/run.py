@@ -28,6 +28,7 @@ from contentos.pipeline.handlers import Pipeline
 from contentos.pipeline.machine import Worker, release_day_cap_holds
 from contentos.pipeline.production import Production
 from contentos.router.factory import build_router
+from contentos.storage import object_store_from_env
 
 log = logging.getLogger("contentos.pipeline")
 
@@ -109,7 +110,8 @@ def handlers_from_env() -> dict:
         from contentos.youtube import Settings, Uploader
 
         uploader = Uploader(Settings.from_env())
-    production = Production(tts, aligner, youtube=uploader.settings.endpoints if uploader else None)
+    production = Production(tts, aligner, youtube=uploader.settings.endpoints if uploader else None,
+                            store=object_store_from_env())
     handlers = {**Pipeline().handlers(), **production.handlers()}
     if uploader:
         handlers |= uploader.handlers()

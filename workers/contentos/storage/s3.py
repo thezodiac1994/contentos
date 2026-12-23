@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any
 
@@ -35,7 +36,9 @@ class S3ObjectStore:
     ) -> None:
         self.bucket = bucket
         self.endpoint_url = endpoint_url.rstrip("/")
-        cfg = Config(signature_version="s3v4", s3={"addressing_style": "path"})
+        # R2 and other S3 lookalikes do not take the checksum framing recent boto3 adds by default.
+        cfg = Config(signature_version="s3v4", s3={"addressing_style": "path"},
+                     request_checksum_calculation="when_required", response_checksum_validation="when_required")
         self._client: Any = boto3.client(
             "s3",
             endpoint_url=self.endpoint_url,
@@ -92,6 +95,29 @@ class S3ObjectStore:
             if code in ("404", "NoSuchKey", "NotFound"):
                 raise FileNotFoundError(clean) from exc
             raise
+
+    def get_file(self, key: str, path: Path) -> None:
+        clean = _clean_key(key)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        partial = path.with_name(path.name + ".part")
+        try:
+            body = self._client.get_object(Bucket=self.bucket, Key=clean)["Body"]
+        except ClientError as exc:
+            code = exc.response.get("Error", {}).get("Code", "")
+            if code in ("404", "NoSuchKey", "NotFound"):
+                raise FileNotFoundError(clean) from exc
+            raise
+        with partial.open("wb") as out:
+            for chunk in body.iter_chunks(1 << 20):
+                out.write(chunk)
+        os.replace(partial, path)
+
+    def local_path(self, key: str, cache: Path) -> Path:
+        """Downloaded once. Keys name their content (masters/<sha>.mp4), so a cached copy stays right."""
+        target = cache / _clean_key(key)
+        if not target.is_file():
+            self.get_file(key, target)
+        return target
 
     def stat(self, key: str) -> StoredObjectMeta:
         clean = _clean_key(key)

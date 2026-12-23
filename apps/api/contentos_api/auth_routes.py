@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from typing import Any
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
@@ -31,32 +32,16 @@ class InviteSecondUserRequest(BaseModel):
     handle: str | None = Field(default=None, max_length=64)
 
 
-def _allowed_origins(request: Request, configured: str) -> list[str]:
-    origins = [configured]
-    req_origin = request.headers.get("origin", "").strip()
-    if req_origin and req_origin not in origins:
-        # Allow exact configured RP origin or same-host origin behind reverse proxy.
-        host = request.headers.get("x-forwarded-host") or request.headers.get("host") or ""
-        if host and (req_origin == f"https://{host}" or req_origin == f"http://{host}"):
-            origins.append(req_origin)
-    return origins
+def _set_session_cookie(response: Response, raw_token: str, max_age_seconds: int) -> None:
+    response.set_cookie(key=SESSION_COOKIE, value=raw_token, max_age=max_age_seconds, **_cookie_attributes())
 
 
-def _set_session_cookie(response: Response, request: Request, raw_token: str, max_age_seconds: int) -> None:
-    is_https = (
-        request.url.scheme == "https"
-        or request.headers.get("x-forwarded-proto", "").lower() == "https"
-        or os.environ.get("CONTENTOS_RP_ORIGIN", "").startswith("https://")
-    )
-    response.set_cookie(
-        key=SESSION_COOKIE,
-        value=raw_token,
-        httponly=True,
-        samesite="lax",
-        secure=is_https,
-        max_age=max_age_seconds,
-        path="/",
-    )
+def _cookie_attributes() -> dict[str, Any]:
+    # Secure unless the configured origin is plain-HTTP loopback (local development). Request headers
+    # do not decide this: behind a proxy they can be missing or forged.
+    origin = urlsplit(os.environ.get("CONTENTOS_RP_ORIGIN", "").strip() or "http://localhost:3000")
+    local_http = origin.scheme == "http" and origin.hostname in ("localhost", "127.0.0.1", "::1")
+    return {"httponly": True, "samesite": "strict", "secure": not local_http, "path": "/"}
 
 
 def create_auth_router(db_url: str | None = None) -> APIRouter:
@@ -107,12 +92,12 @@ def create_auth_router(db_url: str | None = None) -> APIRouter:
                 challenge_id=body.challenge_id,
                 credential=body.credential,
                 device_name=body.device_name,
-                expected_origins=_allowed_origins(request, svc.config.rp_origin),
+                current_user=svc.validate_session(request.cookies.get(SESSION_COOKIE)),
             )
         except AuthError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-        _set_session_cookie(response, request, raw_token, svc.config.session_ttl_hours * 3600)
+        _set_session_cookie(response, raw_token, svc.config.session_ttl_hours * 3600)
         return {
             "authenticated": True,
             "user": {
@@ -134,19 +119,18 @@ def create_auth_router(db_url: str | None = None) -> APIRouter:
 
     @router.post("/login/verify")
     def login_verify(
-        request: Request, response: Response, body: LoginVerifyRequest
+        response: Response, body: LoginVerifyRequest
     ) -> dict[str, Any]:
         svc = _service()
         try:
             sess, raw_token = svc.finish_authentication(
                 challenge_id=body.challenge_id,
                 credential=body.credential,
-                expected_origins=_allowed_origins(request, svc.config.rp_origin),
             )
         except AuthError as exc:
             raise HTTPException(status_code=401, detail=str(exc)) from exc
 
-        _set_session_cookie(response, request, raw_token, svc.config.session_ttl_hours * 3600)
+        _set_session_cookie(response, raw_token, svc.config.session_ttl_hours * 3600)
         return {
             "authenticated": True,
             "user": {
@@ -162,7 +146,7 @@ def create_auth_router(db_url: str | None = None) -> APIRouter:
     def logout(request: Request, response: Response) -> dict[str, Any]:
         svc = _service()
         revoked = svc.revoke_session(request.cookies.get(SESSION_COOKIE))
-        response.delete_cookie(key=SESSION_COOKIE, path="/")
+        response.delete_cookie(key=SESSION_COOKIE, **_cookie_attributes())
         return {"ok": True, "revoked": revoked}
 
     @router.get("/me")

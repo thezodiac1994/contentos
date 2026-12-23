@@ -29,6 +29,7 @@ from contentos.pipeline.machine import Advance, BrandSafetyBlock, Context, Prove
 from contentos.pipeline.voices import is_fake_youtube, stand_in_voices
 from contentos.quality import lint
 from contentos.router.router import digest
+from contentos.storage import LocalObjectStore, ObjectStore
 
 MAX_REVOICE = 2
 MAX_READINGS = 2  # one paid second reading when a scene is misread, then a person
@@ -68,15 +69,21 @@ def _probe(path: Path) -> tuple[int, int, float]:
 
 
 class Production:
-    def __init__(self, tts=None, aligner=None, concurrency: int = 2, youtube=None, places=None):
+    def __init__(self, tts=None, aligner=None, concurrency: int = 2, youtube=None, places=None, store=None):
         """`youtube` is where finished videos will be sent (the uploader's Endpoints). Unless it is the fake
-        server, pre-flight refuses a placeholder voice.
+        server, pre-flight refuses a placeholder voice. `store` is where masters go (the uploader and the API
+        read the same one); the local object directory unless given.
         """
         self.tts = tts or FakeLocalTTS()
         self.aligner = aligner or ProportionalTimestamper()
         self.concurrency = concurrency
         self.youtube = youtube
         self._places = places
+        self._store = store
+
+    @property
+    def store(self) -> ObjectStore:
+        return self._store or LocalObjectStore(thumbnails.object_dir())
 
     @property
     def places(self) -> gazetteer.Gazetteer:
@@ -253,20 +260,17 @@ class Production:
         composition = "Short" if cut.height > cut.width else "LongForm"
         whole = digest([hashes, file_sha(audio)])
         master, sha = self._job(ctx, "full", None, composition, whole, root / f"{whole}.mp4", assemble)
-        final = thumbnails.object_dir() / "masters" / f"{sha}.mp4"
-        final.parent.mkdir(parents=True, exist_ok=True)
-        if not final.is_file():
-            shutil.copyfile(master, final.with_suffix(".part"))
-            os.replace(final.with_suffix(".part"), final)
-        loudness = ffmpeg.measure_loudness(final)
+        key = f"masters/{sha}.mp4"
+        self.store.put_file(key, master, content_type="video/mp4")
+        loudness = ffmpeg.measure_loudness(master)
         seconds = ctx.conn.execute("SELECT sum(render_seconds) AS s FROM render_jobs WHERE video_id = %s AND "
                                    "kind = 'scene'", (video_id,)).fetchone()["s"]
         ctx.conn.execute(
             "UPDATE render_jobs SET integrated_lufs = %s, true_peak_dbtp = %s, max_static_s = %s, "
             "render_seconds = %s WHERE video_id = %s AND kind = 'full' AND props_hash = %s",
             (loudness["integrated_lufs"], loudness["true_peak_dbtp"],
-             max(r.duration_s for r in audit.shot_runs(final)), seconds, video_id, whole))
-        return Advance("preflight", {"master_object_key": key_of(final), "duration_s": round(_probe(final)[2], 2)})
+             max(r.duration_s for r in audit.shot_runs(master)), seconds, video_id, whole))
+        return Advance("preflight", {"master_object_key": key, "duration_s": round(_probe(master)[2], 2)})
 
     def _job(self, ctx: Context, kind: str, scene_id, composition: str, props_hash: str, out: Path,
              make) -> tuple[Path, str]:
@@ -310,8 +314,11 @@ class Production:
                              "VALUES (%s,'preflight','fail','preflight@1',%s)", (video_id, Jsonb([{"faults": [fault]}])))
             raise ProvenanceError(f"pre-flight: {fault}")
         cut = timed(_cut(ctx))
-        master = thumbnails.object_dir() / video["master_object_key"]
-        sha = file_sha(master) if master.is_file() else None
+        try:
+            master = self.store.local_path(video["master_object_key"], thumbnails.object_dir() / "cache")
+        except FileNotFoundError:
+            master = None
+        sha = file_sha(master) if master and master.is_file() else None
         if sha is None or master.stem != sha:
             raise QualityFloor("the master file is missing or has changed since it was rendered")
 

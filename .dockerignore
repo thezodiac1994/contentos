@@ -6,3 +6,5 @@
 data
 gold
 .models
+secrets
+**/.next
