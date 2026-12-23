@@ -23,7 +23,7 @@ def apply_caps(conn: psycopg.Connection, profile: dict) -> None:
     """Lower the factory caps to the profile's. Raising a cap is a person's decision, never a profile's."""
     for period, usd in profile.get("caps", {}).items():
         conn.execute(
-            "UPDATE spend_caps SET cap_usd = least(cap_usd, %s) WHERE period = %s AND channel_id IS NULL",
+            "UPDATE spend_caps SET cap_usd = least(cap_usd, %s) WHERE period = %s AND channel_id IS NULL AND raised_at IS NULL",
             (Decimal(str(usd)), period))
 
 

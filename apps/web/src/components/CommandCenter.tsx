@@ -421,7 +421,7 @@ export function CommandCenter({
                       <CardHeader className="pb-2">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <Badge variant="danger">
-                            {breaker.breaker ? BREAKER_LABELS[breaker.breaker] : "Hold"}
+                            {breaker.breaker ? BREAKER_LABELS[breaker.breaker] : "Action needed"}
                           </Badge>
                           <span className="text-[11px] text-zinc-400">
                             {breaker.channel_name ?? "Factory"} ·{" "}

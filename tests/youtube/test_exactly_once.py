@@ -9,7 +9,6 @@ import pytest
 from psycopg import sql
 from psycopg.conninfo import make_conninfo
 
-pytest.importorskip("cryptography")
 
 from contentos import db  # noqa: E402
 from contentos.pipeline.machine import Worker, retry  # noqa: E402

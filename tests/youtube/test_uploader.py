@@ -8,7 +8,6 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-pytest.importorskip("cryptography")
 
 from contentos.pipeline.machine import Worker  # noqa: E402
 from contentos.youtube import api  # noqa: E402

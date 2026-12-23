@@ -1,0 +1,106 @@
+"""The worker process: `python -m contentos.pipeline.run`.
+
+It can be killed at any moment. Each step commits its own progress, so a restart repeats only the work
+that had not finished: a model call that returned, a voiced scene, a rendered scene and the bytes
+YouTube already holds are all kept.
+"""
+from __future__ import annotations
+
+import logging
+import os
+import signal
+import socket
+import threading
+import time
+from collections.abc import Callable
+
+from contentos import db
+from contentos.ops.outbox import AlertOutboxWorker
+from contentos.ops.postgres_backend import PostgresOpsBackend
+from contentos.ops.postgres_store import PostgresOpsStore
+from contentos.ops.service import OpsService
+from contentos.ops.telegram import TelegramChannelAdapter, TelegramConfig
+from contentos.pipeline.handlers import Pipeline
+from contentos.pipeline.machine import Worker, release_day_cap_holds
+from contentos.pipeline.production import Production
+from contentos.router.factory import build_router
+
+log = logging.getLogger("contentos.pipeline")
+
+
+def alerts_from_env(url: str) -> AlertOutboxWorker | None:
+    """Telegram delivery of holds and notices, when a bot and a chat are configured."""
+    token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+    secret = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "").strip()
+    chats = [c.strip() for c in os.environ.get("TELEGRAM_ALLOWED_CHAT_IDS", "").split(",") if c.strip()]
+    if not (token and secret and chats):
+        log.warning("Telegram is not configured; alerts show on the home screen only")
+        return None
+    channel = TelegramChannelAdapter(TelegramConfig(
+        bot_token=token, webhook_secret=secret, allowed_chat_ids=frozenset(chats),
+        api_base_url=os.environ.get("TELEGRAM_API_BASE_URL", "https://api.telegram.org")))
+    service = OpsService(channel=channel, backend=PostgresOpsBackend(url), store=PostgresOpsStore(url))
+    return AlertOutboxWorker(url, service, chats[0])
+
+
+def _only_one(conn, worker_id: str) -> None:
+    """Held by the connection for the life of the process, so two workers can never share a name."""
+    deadline = time.monotonic() + 30  # a killed worker's connection takes a moment to close
+    while not conn.execute("SELECT pg_try_advisory_lock(hashtext(%s)) AS ok",
+                           (f"contentos.worker:{worker_id}",)).fetchone()["ok"]:
+        if time.monotonic() > deadline:
+            raise SystemExit(f"a worker called {worker_id} is already running")
+        time.sleep(0.5)
+
+
+def serve(url: str, worker_id: str, handlers: dict, router_for: Callable, stop: threading.Event,
+          poll_s: float = 2.0, ttl: str = "10 minutes") -> None:
+    with db.connect(url) as guard, db.connect(url) as conn:
+        _only_one(guard, worker_id)
+        # Leases this name still holds belong to a run that died; nobody else can be working on them.
+        conn.execute("UPDATE videos SET lease_owner = NULL, lease_expires_at = NULL WHERE lease_owner = %s",
+                     (worker_id,))
+        worker = Worker(conn, worker_id, handlers, router_for(conn), ttl=ttl, heartbeat_url=url)
+        alerts = alerts_from_env(url)
+        if alerts:
+            alerts.start()
+        try:
+            while not stop.is_set():
+                release_day_cap_holds(conn)
+                outcome = worker.run_once()
+                if outcome is None:
+                    stop.wait(poll_s)
+                else:
+                    log.info("step finished: %s", outcome)
+        finally:
+            if alerts:
+                alerts.stop()
+
+
+def handlers_from_env() -> dict:
+    handlers = {**Pipeline().handlers(), **Production().handlers()}
+    log.warning("voice is the offline placeholder (flite); no real speech provider is wired up yet")
+    if os.environ.get("CONTENTOS_YT_CLIENT_SECRETS"):
+        from contentos.youtube import Settings, Uploader
+
+        handlers |= Uploader(Settings.from_env()).handlers()
+    else:
+        log.warning("CONTENTOS_YT_CLIENT_SECRETS is not set; finished videos wait in `uploading`")
+    return handlers
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    # Request URLs carry tokens (Telegram puts the bot token in the path).
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    stop = threading.Event()
+    for name in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(name, lambda *_: stop.set())
+    url = db.database_url()
+    db.migrate(url)
+    worker_id = os.environ.get("CONTENTOS_WORKER_ID") or f"worker@{socket.gethostname()}"
+    serve(url, worker_id, handlers_from_env(), build_router, stop)
+
+
+if __name__ == "__main__":
+    main()

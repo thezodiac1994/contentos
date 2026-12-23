@@ -71,7 +71,7 @@ class FakeLocalTTS:
         edge = "silenceremove=start_periods=1:start_threshold=-50dB"
         ffmpeg.run("-i", raw, "-af", f"{edge},areverse,{edge},areverse", trimmed)
         natural_wpm = len(text.split()) / ffmpeg.wav_duration_s(trimmed) * 60
-        tempo = min(1.25, max(0.8, target_wpm / natural_wpm))
+        tempo = min(1.25, max(0.6, target_wpm / natural_wpm))  # flite can run past 210 wpm
         ffmpeg.run("-i", trimmed, "-af", f"atempo={tempo:.3f}", "-ar", str(ffmpeg.RATE), "-ac", "1", out_path)
         for temp in (text_file, raw, trimmed):
             temp.unlink()

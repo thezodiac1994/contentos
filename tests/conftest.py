@@ -39,3 +39,11 @@ def db_url(template_db):
 def conn(db_url):
     with db.connect(db_url) as c:
         yield c
+
+
+def pytest_sessionfinish(session):
+    """A skipped upload test means uploads are untested, so it fails the run."""
+    reporter = session.config.pluginmanager.get_plugin("terminalreporter")
+    if reporter and any(r.nodeid.startswith("tests/youtube") for r in reporter.stats.get("skipped", [])):
+        reporter.write_line("tests/youtube were skipped", red=True)
+        session.exitstatus = 1

@@ -6,6 +6,7 @@ import threading
 from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import psycopg
@@ -35,6 +36,22 @@ class BrandSafetyBlock(Exception):
 
 class ProvenanceError(Exception):
     """Breaker 1: an asset has no ledger row, or its row is not verified."""
+
+
+class Hold(Exception):
+    """Stop without advancing and put the video under a breaker."""
+
+    def __init__(self, breaker: str, reason: str):
+        super().__init__(reason)
+        self.breaker = breaker
+
+
+class Defer(Exception):
+    """Nothing is wrong, but the step cannot run before `until`. Costs no retry."""
+
+    def __init__(self, until: datetime | timedelta, why: str):
+        super().__init__(why)
+        self.until = datetime.now(timezone.utc) + until if isinstance(until, timedelta) else until
 
 
 class LeaseLost(Exception):
@@ -136,12 +153,19 @@ class Worker:
             return None
         self.conn.execute("SELECT set_config('contentos.actor', %s, false)", (self.id,))
         ctx = Context(self.conn, video, self.router, self.id, self.ttl)
-        self._delay = 0
+        self._delay, self._until = 0, None
         try:
             with heartbeat(self.heartbeat_url, video["id"], self.id, self.ttl, self.heartbeat_s):
                 advance = self.handlers[video["state"]](ctx)
             self._transition(video, advance)
             return advance.to_state
+        except Defer as e:
+            self._until = e.until
+            log.info("video %s waits until %s: %s", video["id"], e.until.isoformat(timespec="seconds"), e)
+            return "deferred"
+        except Hold as e:
+            log.warning("video %s held (%s): %s", video["id"], e.breaker, e)
+            return self._hold(video, e.breaker, str(e))
         except SpendCapExceeded as e:
             return self._hold(video, "spend_cap", str(e))
         except ProvenanceError as e:
@@ -168,8 +192,9 @@ class Worker:
         finally:
             # A backoff keeps the expiry in the future so claim_video skips the video until then.
             self.conn.execute(
-                "UPDATE videos SET lease_owner = NULL, lease_expires_at = now() + make_interval(secs => %s) "
-                "WHERE id = %s AND lease_owner = %s", (self._delay, video["id"], self.id))
+                "UPDATE videos SET lease_owner = NULL, "
+                "lease_expires_at = COALESCE(%s, now() + make_interval(secs => %s)) "
+                "WHERE id = %s AND lease_owner = %s", (self._until, self._delay, video["id"], self.id))
 
     def _back_off(self, video: dict, error: Exception) -> str:
         attempt = self._count_retry(video)

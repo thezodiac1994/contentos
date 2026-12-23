@@ -106,7 +106,7 @@ class PostgresOpsBackend:
                     )
 
             open_alerts = conn.execute(
-                "SELECT count(*) AS cnt FROM alert_events WHERE status = 'open' AND breaker IS NOT NULL"
+                "SELECT count(*) AS cnt FROM alert_events WHERE status = 'open'"
             ).fetchone()["cnt"]
 
             return FactoryStatusSnapshot(
@@ -345,7 +345,7 @@ class PostgresOpsBackend:
                             conn.execute(
                                 """
                                 UPDATE spend_caps
-                                   SET cap_usd = cap_usd + %s
+                                   SET cap_usd = cap_usd + %s, raised_at = now()
                                  WHERE period = %s AND channel_id IS NULL AND (kind IS NULL OR kind = %s)
                                 """,
                                 ({"video": 2, "day": 5, "month": 25}[period], period, video["kind"]),
@@ -443,7 +443,6 @@ class PostgresOpsBackend:
                        ae.actioned_at, ae.action, ae.actor
                   FROM alert_events ae
                   LEFT JOIN channels c ON c.id = ae.channel_id
-                 WHERE ae.breaker IS NOT NULL
                  ORDER BY (ae.status = 'open') DESC, ae.created_at DESC
                  LIMIT 20
                 """

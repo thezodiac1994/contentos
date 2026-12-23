@@ -24,7 +24,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from contentos.db import ROOT
-from contentos.pipeline.machine import Advance, Context, LeaseLost, TransientError, renew
+from contentos.pipeline.machine import Advance, Context, Defer, Hold, TransientError, renew
 from contentos.router.router import digest
 
 from .api import ApiError, AuthRequired, Channel, Endpoints, OAuthClient, QuotaExhausted, send
@@ -36,10 +36,6 @@ CHUNK_UNIT = 256 * 1024
 MAX_UPLOAD_ATTEMPTS = 5
 THUMBNAIL_MAX_BYTES = 50 * 1024 * 1024
 PARTS = "snippet,status,paidProductPlacementDetails"
-
-
-class Deferred(LeaseLost):
-    """Stop without advancing. Subclasses LeaseLost so the worker neither counts a retry nor touches the row."""
 
 
 @dataclass
@@ -66,22 +62,6 @@ class Settings:
         return Channel(conn, channel_id, self.endpoints, self.vault, self.client, self.http)
 
 
-def defer(ctx: Context, until: datetime | timedelta, why: str):
-    if isinstance(until, timedelta):
-        until = datetime.now(timezone.utc) + until
-    ctx.conn.execute("UPDATE videos SET lease_owner = NULL, lease_expires_at = %s "
-                     "WHERE id = %s AND lease_owner = %s", (until, ctx.video["id"], ctx.worker))
-    log.info("video %s waits until %s: %s", ctx.video["id"], until.isoformat(timespec="seconds"), why)
-    raise Deferred(why)
-
-
-def hold(ctx: Context, breaker: str, reason: str):
-    ctx.conn.execute("UPDATE videos SET hold = %s, hold_reason = %s WHERE id = %s AND hold IS NULL "
-                     "AND lease_owner = %s", (breaker, reason[:500], ctx.video["id"], ctx.worker))
-    log.warning("video %s held (%s): %s", ctx.video["id"], breaker, reason)
-    raise Deferred(reason)
-
-
 def next_pacific_midnight(conn) -> datetime:
     return conn.execute(
         "SELECT (date_trunc('day', now() AT TIME ZONE 'America/Los_Angeles') + interval '1 day 5 minutes') "
@@ -94,14 +74,14 @@ def waits(ctx: Context):
     try:
         yield
     except AuthRequired as e:
-        defer(ctx, timedelta(minutes=15), f"reconnect needed: {e}")
+        raise Defer(timedelta(minutes=15), f"reconnect needed: {e}")
     except QuotaExhausted as e:
-        defer(ctx, next_pacific_midnight(ctx.conn), str(e))
+        raise Defer(next_pacific_midnight(ctx.conn), str(e))
     except ApiError as e:
-        hold(ctx, "quality_floor", str(e))
+        raise Hold("quality_floor", str(e))
     except psycopg.Error as e:
         if e.sqlstate == "CO007":
-            defer(ctx, timedelta(hours=1), e.diag.message_primary)
+            raise Defer(timedelta(hours=1), e.diag.message_primary)
         raise
 
 
@@ -109,10 +89,10 @@ def checked_file(ctx: Context, settings: Settings, key: str | None, sha256: str,
     """The file on disk must be the one the ledger and the gates approved."""
     path = (settings.object_dir / (key or "")).resolve()
     if not key or not path.is_relative_to(settings.object_dir.resolve()) or not path.is_file():
-        hold(ctx, "quality_floor", f"{what} file is missing")
+        raise Hold("quality_floor", f"{what} file is missing")
     with path.open("rb") as f:
         if hashlib.file_digest(f, "sha256").hexdigest() != sha256:
-            hold(ctx, "provenance", f"{what} file does not match its recorded hash")
+            raise Hold("provenance", f"{what} file does not match its recorded hash")
     return path
 
 
@@ -122,9 +102,9 @@ def assert_publishable(ctx: Context) -> None:
     roles = {r["role"] for r in ctx.conn.execute(
         "SELECT DISTINCT role FROM video_assets WHERE video_id = %s", (ctx.video["id"],))}
     if missing := {"visual", "voice"} - roles:
-        hold(ctx, "provenance", f"the asset ledger has no {' or '.join(sorted(missing))} row")
+        raise Hold("provenance", f"the asset ledger has no {' or '.join(sorted(missing))} row")
     if ctx.conn.execute("SELECT hold FROM videos WHERE id = %s", (ctx.video["id"],)).fetchone()["hold"]:
-        raise Deferred("held")
+        raise Defer(timedelta(0), "held")
 
 
 def synthetic_media(conn, video_id) -> bool:
@@ -157,7 +137,7 @@ class Uploader:
         """Held by the connection, so a dead worker releases it and a stalled one keeps others out."""
         key = f"youtube:upload:{ctx.video['id']}"
         if not ctx.conn.execute("SELECT pg_try_advisory_lock(hashtext(%s)) AS ok", (key,)).fetchone()["ok"]:
-            defer(ctx, timedelta(minutes=2), "another worker is uploading this video")
+            raise Defer(timedelta(minutes=2), "another worker is uploading this video")
         try:
             yield
         finally:
@@ -176,7 +156,7 @@ class Uploader:
             self._record(ctx, attempt, attempt["response_echo"] or {})
             return
         if not video["youtube_channel_id"] or not video["autopilot_consent_at"]:
-            defer(ctx, timedelta(hours=1), "the channel is not connected")
+            raise Defer(timedelta(hours=1), "the channel is not connected")
         assert_publishable(ctx)
         path = checked_file(ctx, self.settings, video["master_object_key"], video["master_sha256"], "master video")
         channel = self.settings.channel(ctx.conn, video["channel_id"])
@@ -196,7 +176,7 @@ class Uploader:
             if self._transfer(ctx, channel, attempt, uri, path):
                 return
             attempt = None
-        hold(ctx, "quality_floor", "upload sessions kept failing before the last byte")
+        raise Hold("quality_floor", "upload sessions kept failing before the last byte")
 
     def _reload(self, ctx, attempt) -> dict:
         return ctx.conn.execute("SELECT * FROM upload_attempts WHERE id = %s", (attempt["id"],)).fetchone()
@@ -207,9 +187,9 @@ class Uploader:
         title = (video["title"] or "").strip()
         description = video["description"] or ""
         if not title or len(description.encode()) > 5000 or any(c in title + description for c in "<>"):
-            hold(ctx, "quality_floor", "title or description is not acceptable to YouTube")
+            raise Hold("quality_floor", "title or description is not acceptable to YouTube")
         if video["brand_partner_channel_id"]:
-            hold(ctx, "quality_floor", "brand partner linking is not supported yet")
+            raise Hold("quality_floor", "brand partner linking is not supported yet")
         synthetic = synthetic_media(ctx.conn, video["id"])
         marker = f"cos-{uuid.uuid4().hex[:20]}"
         body = {
@@ -245,15 +225,15 @@ class Uploader:
                 ctx.conn.execute("UPDATE upload_attempts SET session_opened_at = now() WHERE id = %s", (attempt["id"],))
                 return
         if blocked:
-            defer(ctx, blocked["blocked_until"], "the channel reached YouTube's upload limit")
+            raise Defer(blocked["blocked_until"], "the channel reached YouTube's upload limit")
         if today >= video["max_uploads_per_day"]:
-            defer(ctx, next_pacific_midnight(ctx.conn), "the channel's uploads for today are used")
-        defer(ctx, last["free_at"], "staggering uploads")
+            raise Defer(next_pacific_midnight(ctx.conn), "the channel's uploads for today are used")
+        raise Defer(last["free_at"], "staggering uploads")
 
     def _open_session(self, ctx: Context, channel: Channel, video: dict, attempt: dict) -> None:
         mine = channel.get("channels", "channels.list", video["id"], part="id", mine="true")["items"]
         if [c["id"] for c in mine] != [video["youtube_channel_id"]]:
-            hold(ctx, "quality_floor", "the stored authorization belongs to a different YouTube channel")
+            raise Hold("quality_floor", "the stored authorization belongs to a different YouTube channel")
         self._take_slot(ctx, video, attempt)
         query = urlencode({"uploadType": "resumable", "part": PARTS})
         reply = channel.request(
@@ -279,7 +259,7 @@ class Uploader:
             "INSERT INTO youtube_upload_blocks (channel_id, blocked_until, reason) "
             "VALUES (%s, now() + interval '24 hours', 'uploadLimitExceeded') ON CONFLICT (channel_id) DO UPDATE "
             "SET blocked_until = EXCLUDED.blocked_until RETURNING blocked_until", (channel_id,)).fetchone()
-        defer(ctx, row["blocked_until"], "the channel reached YouTube's upload limit")
+        raise Defer(row["blocked_until"], "the channel reached YouTube's upload limit")
 
     def _transfer(self, ctx: Context, channel: Channel, attempt: dict, uri: str, path: Path) -> bool:
         """Finish the session. False means the attempt was abandoned and a new one is safe."""
@@ -327,7 +307,7 @@ class Uploader:
         if limit:
             self._limit_reached(ctx, ctx.video["channel_id"])
         if reply.status not in (404, 410):
-            hold(ctx, "quality_floor", f"YouTube refused the upload: {why}")
+            raise Hold("quality_floor", f"YouTube refused the upload: {why}")
         return False
 
     def _find(self, ctx: Context, channel: Channel, attempt: dict) -> tuple[dict | None, dict]:
@@ -352,7 +332,7 @@ class Uploader:
         if found:
             self._adopt(ctx, attempt, found)
             return
-        hold(ctx, "quality_floor",
+        raise Hold("quality_floor",
              f"Upload state unclear ({why}). Marker {attempt['marker_tag']}; checked {evidence['uploads_checked']} "
              f"uploads, {len(evidence['marker_matches'])} marker and {len(evidence['file_matches'])} file matches. "
              "Check Studio, then run `python -m contentos.youtube resolve`. It will not be uploaded again by itself.")
@@ -378,7 +358,7 @@ class Uploader:
                 ctx.conn.execute("UPDATE videos SET youtube_video_id = %s, privacy = 'unlisted' WHERE id = %s",
                                  (youtube_id, attempt["video_id"]))
         if privacy != "unlisted":
-            hold(ctx, "quality_floor", f"YouTube video {youtube_id} is {privacy or 'of unknown privacy'}, "
+            raise Hold("quality_floor", f"YouTube video {youtube_id} is {privacy or 'of unknown privacy'}, "
                                        "not unlisted; check it in Studio")
         log.info("video %s uploaded as %s (unlisted)", attempt["video_id"], youtube_id)
 
@@ -402,8 +382,8 @@ class Uploader:
                     "SELECT now() - final_chunk_sent_at > interval '24 hours' AS stuck FROM upload_attempts "
                     "WHERE video_id = %s AND status = 'uploaded'", (video["id"],)).fetchone()
                 if uploaded and uploaded["stuck"]:
-                    hold(ctx, "quality_floor", "YouTube has not finished processing after 24 hours")
-                defer(ctx, timedelta(minutes=2), "YouTube is still processing")
+                    raise Hold("quality_floor", "YouTube has not finished processing after 24 hours")
+                raise Defer(timedelta(minutes=2), "YouTube is still processing")
             self._thumbnail(ctx, channel, youtube_id)
             soak = ctx.conn.execute(
                 "SELECT now() + make_interval(mins => (soak_hours * 60)::int) AS t FROM channels WHERE id = %s",
@@ -416,7 +396,7 @@ class Uploader:
             "INSERT INTO soak_checks (video_id, signal, result, dedupe_key, raw) "
             "VALUES (%s,'api_status','adverse',%s,%s) ON CONFLICT (dedupe_key) DO NOTHING",
             (ctx.video["id"], f"processing:{youtube_id}", Jsonb(raw)))
-        defer(ctx, timedelta(hours=1), "YouTube rejected or removed the video")
+        raise Defer(timedelta(hours=1), "YouTube rejected or removed the video")
 
     def _thumbnail(self, ctx: Context, channel: Channel, youtube_id: str) -> None:
         """Set once per (video, image). Long videos and Shorts alike, only after processing."""
@@ -424,7 +404,7 @@ class Uploader:
             "SELECT a.object_key, a.sha256 FROM packaging_variants p JOIN asset_provenance a "
             "ON a.id = p.thumbnail_asset_id WHERE p.video_id = %s AND p.is_selected", (ctx.video["id"],)).fetchone()
         if not asset:
-            hold(ctx, "quality_floor", "no thumbnail is selected")
+            raise Hold("quality_floor", "no thumbnail is selected")
         key = (ctx.video["id"], digest([youtube_id, asset["sha256"]]))
         if ctx.conn.execute("SELECT 1 FROM job_steps WHERE video_id = %s AND step = 'youtube_thumbnail' "
                             "AND input_hash = %s AND status = 'succeeded'", key).fetchone():
@@ -435,14 +415,14 @@ class Uploader:
         kind = ("image/png" if data.startswith(b"\x89PNG") else
                 "image/jpeg" if data.startswith(b"\xff\xd8\xff") else None)
         if not kind or len(data) > THUMBNAIL_MAX_BYTES:
-            hold(ctx, "quality_floor", "the thumbnail must be a PNG or JPEG of at most 50 MB")
+            raise Hold("quality_floor", "the thumbnail must be a PNG or JPEG of at most 50 MB")
         query = urlencode({"videoId": youtube_id, "uploadType": "media"})
         reply = channel.request("POST", f"{self.settings.endpoints.upload}/thumbnails/set?{query}",
                                 {"Content-Type": kind}, data, quota="thumbnails.set", video_id=ctx.video["id"])
         if reply.status == 429:
-            defer(ctx, timedelta(hours=1), "too many thumbnails recently")
+            raise Defer(timedelta(hours=1), "too many thumbnails recently")
         if reply.status == 403:
-            hold(ctx, "quality_floor", "YouTube refused the thumbnail; is the channel phone-verified?")
+            raise Hold("quality_floor", "YouTube refused the thumbnail; is the channel phone-verified?")
         if reply.status != 200:
             raise ApiError(reply.status, reply.reason)
         ctx.conn.execute(

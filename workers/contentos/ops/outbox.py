@@ -31,7 +31,6 @@ def deliver_pending_alerts(
               LEFT JOIN channels c ON c.id = ae.channel_id
              WHERE ae.delivered_at IS NULL
                AND ae.status = 'open'
-               AND ae.breaker IS NOT NULL
              ORDER BY ae.created_at ASC
              LIMIT %s
              FOR NO KEY UPDATE OF ae SKIP LOCKED

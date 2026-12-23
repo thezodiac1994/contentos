@@ -187,7 +187,7 @@ class OpsService:
 
         channel_label = alert.channel_name or "Factory"
         text_lines = [
-            f"HOLD  {channel_label}",
+            f"{'HOLD' if alert.breaker else 'ACTION NEEDED'}  {channel_label}",
             f'"{alert.title}"',
             alert.body or "Manual review required.",
             "Everything else is still running.",
