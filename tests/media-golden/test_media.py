@@ -8,8 +8,8 @@ import jsonschema
 import pytest
 
 from contentos.media import audit, ffmpeg, mastering, synth
-from contentos.media.models import Scene, SceneManifest, Voice, scene_frames, timed
-from contentos.media.produce import master_audio, voice_scene
+from contentos.media.models import Scene, SceneManifest, SfxCue, Voice, scene_frames, timed
+from contentos.media.produce import master_audio, sfx_cues, voice_scene
 from contentos.media.sample import build_manifests
 from contentos.media.shorts import select_shorts
 from contentos.media.tts import FakeLocalTTS, ProportionalTimestamper
@@ -122,3 +122,19 @@ def test_map_data_matches_its_provenance_record():
     assert (ROOT / record["receipt_object_key"]).is_file()
     assert record["license_url"].startswith("https://www.naturalearthdata.com/")
     assert record["attribution_text"] == "Made with Natural Earth."
+
+
+def test_manifest_sfx_cues_are_placed_in_the_sfx_stem(tmp_path, bible):
+    scenes = [
+        voice_scene(Scene(1, "ColdOpen", "One clock."), bible, tmp_path, tts=FakeLocalTTS(engine="tone")),
+        voice_scene(Scene(2, "Outro", "It stopped."), bible, tmp_path, tts=FakeLocalTTS(engine="tone")),
+    ]
+    scenes[1].sfx = [SfxCue("chime", 0.5)]
+    manifest = timed(SceneManifest("5f0d6c1e-3b0a-4f5e-9a57-0c2f6d1b7e01", "s", scenes))
+    assert SceneManifest.from_dict(manifest.to_dict()) == manifest
+    at = manifest.scenes[1].start_s + 0.5
+    assert sfx_cues(manifest) == [("chime", pytest.approx(at))]
+    master_audio(manifest, tmp_path, tmp_path / "work")
+    stem = ffmpeg.read_mono(tmp_path / "work/stems/sfx.wav")
+    onset = next(i for i, v in enumerate(stem) if abs(v) > 100) / ffmpeg.RATE
+    assert onset == pytest.approx(at, abs=0.01)

@@ -28,6 +28,12 @@ class Voice:
     words: list[WordTiming] = field(default_factory=list)
 
 
+@dataclass(frozen=True)
+class SfxCue:
+    name: str  # "chime" or "whoosh"
+    at_s: float  # from the start of the scene
+
+
 @dataclass
 class Scene:
     scene_no: int
@@ -40,16 +46,20 @@ class Scene:
     citations: list[dict[str, str]] | None = None
     is_midroll_marker: bool | None = None
     is_sponsor_slot: bool | None = None
+    sfx: list[SfxCue] | None = None
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Scene:
         voice = data.get("voice")
         if voice:
             voice = Voice(voice["audio_path"], voice["duration_s"], [WordTiming(**w) for w in voice["words"]])
-        return cls(**{**data, "voice": voice})
+        sfx = data.get("sfx")
+        if sfx is not None:
+            sfx = [SfxCue(**cue) for cue in sfx]
+        return cls(**{**data, "voice": voice, "sfx": sfx})
 
     def to_dict(self) -> dict[str, Any]:
-        optional = ("citations", "is_midroll_marker", "is_sponsor_slot")
+        optional = ("citations", "is_midroll_marker", "is_sponsor_slot", "sfx")
         return {k: v for k, v in asdict(self).items() if not (k in optional and v is None)}
 
 
