@@ -1,0 +1,17 @@
+{
+  "ColdOpen": {"title": "The clock that stopped", "kicker": "Zibbleton"},
+  "ChapterCard": {"number": 2, "title": "The missing ledger"},
+  "QuoteReveal": {"quote": "Leave it be", "attribution": "Council minutes"},
+  "Outro": {"title": "Still nine o'clock", "kicker": "The Almanac"},
+  "AnimatedChart": {"title": "Repair budget", "bars": [{"label": "1871", "value": 40}, {"label": "1872", "value": 26}, {"label": "1873", "value": 11}]},
+  "NumberCounter": {"value": 42, "unit": "coins", "label": "Saved by doing nothing"},
+  "ComparisonTable": {"columns": ["Ferry", "Mill"], "rows": [{"label": "Toll", "values": ["2", "5"]}, {"label": "Hours", "values": ["1", "3"]}]},
+  "Timeline": {"title": "Three dates", "events": [{"when": "1871", "label": "Tower built"}, {"when": "1872", "label": "Bell cracks"}]},
+  "ProcessSteps": {"title": "Winding", "steps": ["Open the case", "Turn the key", "Set hands"]},
+  "DiagramBuild": {"title": "Clockwork", "nodes": ["Weight", "Gears", "Hands"]},
+  "MapJourney": {"title": "A long walk", "stops": ["Ferry", "Mill", "Tower"]},
+  "KeyTerm": {"term": "Silent decision", "definition": "A choice made by never acting"},
+  "KineticType": {"lines": ["No vote", "No notice", "No clock"]},
+  "ShortHook": {"title": "42 coins cost a clock", "kicker": "Zibbleton"},
+  "ShortPayoff": {"title": "Who minded?", "kicker": "Full story in the almanac"}
+}
