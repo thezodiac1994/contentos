@@ -1,0 +1,199 @@
+"""Non-blocking state machine (spec section 5). The database decides which moves are legal."""
+from __future__ import annotations
+
+import threading
+from collections.abc import Callable
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from typing import Any
+
+import psycopg
+from psycopg import sql
+from psycopg.types.json import Jsonb
+
+from contentos.db import connect
+from contentos.router.providers import ProviderUnavailable
+from contentos.router.router import InvalidModelOutput, ModelRouter, SpendCapExceeded, digest
+
+MAX_ATTEMPTS = 5
+RETRY_DELAYS_S = [30, 120, 600, 1800, 3600]
+
+
+class TransientError(Exception):
+    """Worth retrying later."""
+
+
+class QualityFloor(Exception):
+    """Breaker 4: three drafts failed or technical retries ran out."""
+
+
+class LeaseLost(Exception):
+    """Another worker owns the video now; drop the work."""
+
+
+@dataclass
+class Advance:
+    to_state: str
+    updates: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class Context:
+    conn: psycopg.Connection
+    video: dict
+    router: ModelRouter | None
+    worker: str
+    ttl: str
+
+    def step(self, name: str, inputs: Any, fn: Callable[[], Any]) -> Any:
+        """Run `fn` once per distinct input. Its JSON result is the checkpoint a resume reads back."""
+        key = (self.video["id"], name, digest(inputs))
+        row = self.conn.execute(
+            "SELECT status, output, attempt FROM job_steps WHERE video_id = %s AND step = %s AND input_hash = %s",
+            key).fetchone()
+        if row and row["status"] == "succeeded":
+            return row["output"]
+        if row and row["attempt"] >= MAX_ATTEMPTS:
+            raise QualityFloor(f"{name}: retries ran out")
+        self.conn.execute(
+            "INSERT INTO job_steps (video_id, step, input_hash, status, attempt) VALUES (%s,%s,%s,'running',1) "
+            "ON CONFLICT (video_id, step, input_hash) DO UPDATE "
+            "SET status = 'running', attempt = job_steps.attempt + 1", key)
+        renew(self.conn, self.video["id"], self.worker, self.ttl)
+        try:
+            output = fn()
+        except SpendCapExceeded:
+            # Nothing was attempted, so do not use up a retry.
+            self.conn.execute("UPDATE job_steps SET status = 'pending', attempt = attempt - 1 "
+                              "WHERE video_id = %s AND step = %s AND input_hash = %s", key)
+            raise
+        except Exception:
+            self.conn.execute("UPDATE job_steps SET status = 'failed', finished_at = now() "
+                              "WHERE video_id = %s AND step = %s AND input_hash = %s", key)
+            raise
+        self.conn.execute(
+            "UPDATE job_steps SET status = 'succeeded', output = %s, finished_at = now() "
+            "WHERE video_id = %s AND step = %s AND input_hash = %s", (Jsonb(output), *key))
+        return output
+
+
+def renew(conn: psycopg.Connection, video_id, worker: str, ttl: str) -> None:
+    done = conn.execute(
+        "UPDATE videos SET lease_expires_at = now() + %s::interval WHERE id = %s AND lease_owner = %s",
+        (ttl, video_id, worker))
+    if done.rowcount != 1:
+        raise LeaseLost(str(video_id))
+
+
+@contextmanager
+def heartbeat(url: str | None, video_id, worker: str, ttl: str, every_s: float):
+    """Keep the lease alive during long steps, on its own connection."""
+    if url is None:
+        yield
+        return
+    stop = threading.Event()
+
+    def beat():
+        with connect(url) as conn:
+            while not stop.wait(every_s):
+                try:
+                    renew(conn, video_id, worker, ttl)
+                except LeaseLost:
+                    return
+
+    thread = threading.Thread(target=beat, daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        thread.join()
+
+
+class Worker:
+    def __init__(self, conn: psycopg.Connection, worker_id: str, handlers: dict[str, Callable[[Context], Advance]],
+                 router: ModelRouter | None = None, ttl: str = "10 minutes", heartbeat_url: str | None = None,
+                 heartbeat_s: float = 60):
+        self.conn, self.id, self.handlers, self.router = conn, worker_id, handlers, router
+        self.ttl, self.heartbeat_url, self.heartbeat_s = ttl, heartbeat_url, heartbeat_s
+
+    def run_once(self) -> str | None:
+        """Claim one video and move it one state. Returns what happened, or None if nothing was ready."""
+        video = self.conn.execute(
+            "SELECT * FROM claim_video(%s, %s::video_state[], %s::interval)",
+            (self.id, list(self.handlers), self.ttl)).fetchone()
+        if not video:
+            return None
+        self.conn.execute("SELECT set_config('contentos.actor', %s, false)", (self.id,))
+        ctx = Context(self.conn, video, self.router, self.id, self.ttl)
+        delay: int | None = None
+        try:
+            with heartbeat(self.heartbeat_url, video["id"], self.id, self.ttl, self.heartbeat_s):
+                advance = self.handlers[video["state"]](ctx)
+            self._transition(video, advance)
+            return advance.to_state
+        except SpendCapExceeded as e:
+            return self._hold(video, "spend_cap", str(e))
+        except (QualityFloor, InvalidModelOutput) as e:
+            return self._hold(video, "quality_floor", str(e))
+        except (TransientError, ProviderUnavailable) as e:
+            attempt = self._count_retry(video)
+            if attempt >= MAX_ATTEMPTS:
+                return self._hold(video, "quality_floor", f"retries ran out: {e}")
+            delay = RETRY_DELAYS_S[attempt - 1]
+            return "retry_later"
+        except psycopg.Error as e:
+            if e.sqlstate == "CO002":
+                return self._hold(video, "provenance", e.diag.message_primary)
+            raise
+        except LeaseLost:
+            return "lease_lost"
+        finally:
+            # A backoff keeps the expiry in the future so claim_video skips the video until then.
+            self.conn.execute(
+                "UPDATE videos SET lease_owner = NULL, lease_expires_at = now() + make_interval(secs => %s) "
+                "WHERE id = %s AND lease_owner = %s", (delay or 0, video["id"], self.id))
+
+    def _transition(self, video: dict, advance: Advance) -> None:
+        columns = {"state": advance.to_state, **advance.updates}
+        query = sql.SQL("UPDATE videos SET {} WHERE id = %s AND state_version = %s AND lease_owner = %s").format(
+            sql.SQL(", ").join(sql.SQL("{} = %s").format(sql.Identifier(c)) for c in columns))
+        done = self.conn.execute(query, (*columns.values(), video["id"], video["state_version"], self.id))
+        if done.rowcount != 1:
+            raise LeaseLost(str(video["id"]))
+
+    def _hold(self, video: dict, breaker: str, reason: str) -> str:
+        # The log_video trigger writes the alert in the same transaction.
+        self.conn.execute(
+            "UPDATE videos SET hold = %s, hold_reason = %s WHERE id = %s AND hold IS NULL AND lease_owner = %s",
+            (breaker, reason[:500], video["id"], self.id))
+        return f"hold:{breaker}"
+
+    def _count_retry(self, video: dict) -> int:
+        return self.conn.execute(
+            "INSERT INTO job_steps (video_id, step, input_hash, attempt) VALUES (%s, %s, %s, 1) "
+            "ON CONFLICT (video_id, step, input_hash) DO UPDATE "
+            "SET attempt = least(job_steps.attempt + 1, 5) RETURNING attempt",
+            (video["id"], f"retry:{video['state']}", digest(video["state_version"]))).fetchone()["attempt"]
+
+
+def release_day_cap_holds(conn: psycopg.Connection) -> int:
+    """A day-cap hold clears itself at midnight Pacific; video and month caps need a tap."""
+    return conn.execute(
+        "UPDATE videos SET hold = NULL, hold_reason = NULL WHERE hold = 'spend_cap' AND hold_reason LIKE 'day cap%%' "
+        "AND (updated_at AT TIME ZONE 'America/Los_Angeles')::date < (now() AT TIME ZONE 'America/Los_Angeles')::date"
+    ).rowcount
+
+
+GENERATOR_FOR = {"packaging_critique": "packaging", "script_critique": "scripting"}
+
+
+def retry(conn: psycopg.Connection, video_id) -> None:
+    """A person's Retry: clear the hold and, after failed drafts, go back to write a new round."""
+    with conn.transaction():
+        video = conn.execute("UPDATE videos SET hold = NULL, hold_reason = NULL WHERE id = %s RETURNING state",
+                             (video_id,)).fetchone()
+        conn.execute("DELETE FROM job_steps WHERE video_id = %s AND (step LIKE 'retry:%%' OR status <> 'succeeded')",
+                     (video_id,))
+        if video["state"] in GENERATOR_FOR:
+            conn.execute("UPDATE videos SET state = %s WHERE id = %s", (GENERATOR_FOR[video["state"]], video_id))
