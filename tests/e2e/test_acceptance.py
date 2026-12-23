@@ -69,7 +69,7 @@ def run(database, tmp_path_factory):
     seen: dict = {}
     try:
         with db.connect(database) as conn:
-            episode = seed(conn, factory.fake)
+            episode = seed(factory)
             halfway = factory.fake.stop_halfway = threading.Event()
             factory.start()
 
@@ -189,7 +189,7 @@ def test_6_a_ten_cent_cap_stops_before_the_call_that_would_exceed_it(db_url, tmp
     factory = Factory(db_url, tmp_path)
     try:
         with db.connect(db_url) as conn:
-            episode = seed(conn, factory.fake)
+            episode = seed(factory)
             conn.execute("UPDATE spend_caps SET cap_usd = 0.10 WHERE period = 'video' AND kind = 'long_form'")
             factory.start()
             row = factory.wait(lambda c: c.execute(

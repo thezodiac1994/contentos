@@ -1,4 +1,5 @@
-"""One command: a fictional topic to a mastered episode and one Short, uploaded to the fake YouTube.
+"""One command: intake of a fictional topic to a mastered episode and one Short, uploaded to the fake YouTube
+and played back through signed links from the API.
 
     make e2e                      # or: infra/pg.sh --ephemeral python -m tests.e2e.sample OUT_DIR
 
@@ -29,15 +30,17 @@ def main(out: Path) -> None:
     started = time.monotonic()
     factory = Factory(url, Path(tempfile.mkdtemp(prefix="contentos-e2e-")))
     try:
-        with db.connect(url) as conn:
-            seed(conn, factory.fake)
+        seed(factory)
         factory.start()
         factory.wait(all_soaking)
         report = {"wall_seconds": round(time.monotonic() - started), "videos": []}
         with db.connect(url) as conn:
             for video, label in zip(videos(conn), ("episode", "short")):
                 target = out / f"e2e-sample-{label}.mp4"
-                shutil.copyfile(factory.objects / video["master_object_key"], target)
+                played = factory.play(video["id"], target)
+                if (played["sha256"] != video["master_sha256"] or played["range_status"] != 206
+                        or played["tampered_status"] != 403 or played["unsigned_status"] == 200):
+                    raise AssertionError(f"signed playback of the {label} is wrong: {played}")
                 full = conn.execute("SELECT integrated_lufs, true_peak_dbtp, max_static_s, render_seconds "
                                     "FROM render_jobs WHERE video_id = %s AND kind = 'full'", (video["id"],)).fetchone()
                 assets = conn.execute(
@@ -48,6 +51,7 @@ def main(out: Path) -> None:
                 report["videos"].append({
                     "kind": video["kind"], "file": target.name, "title": video["title"],
                     "duration_s": float(video["duration_s"]), "youtube_id": video["youtube_video_id"],
+                    "signed_link_playback": played,
                     "privacy": uploaded["status"]["privacyStatus"],
                     "synthetic_media": uploaded["status"]["containsSyntheticMedia"],
                     **{k: float(v) for k, v in full.items() if v is not None}, "ledger": assets})

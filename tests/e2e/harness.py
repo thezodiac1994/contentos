@@ -6,51 +6,65 @@ Remotion, the asset ledger and the uploader. `python -m tests.e2e.sample` and th
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import os
 import signal
+import socket
 import subprocess
 import sys
 import time
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
-from psycopg.types.json import Jsonb
+import httpx
 
 from contentos.db import ROOT, connect
+from contentos.youtube.api import OAuthClient
+from contentos.youtube.connect import connect_channel
 from contentos.youtube.vault import Vault
 from tests.youtube.fake_youtube import FakeYouTube
 
 FIXTURE = json.loads((Path(__file__).with_name("fixture.json")).read_text())
 TOKEN_KEY = bytes(range(32))  # test key; the real one lives in CONTENTOS_TOKEN_KEY_FILE
 YOUTUBE_CHANNEL = "UCquillbySynthetic000001"
+CLI_TOKEN = "synthetic-e2e-cli-token"
 
 
-def seed(conn, fake: FakeYouTube) -> str:
-    """The fictional channel, show and topic, and one long-form video in the queue."""
+def seed(factory: "Factory") -> str:
+    """The fictional channel through the intake commands a person would run: add the channel, add the topic,
+    queue the video. Then connect it to the fake YouTube and resume the factory. Returns the video ID.
+    """
     bible, topic = FIXTURE["show_bible"], FIXTURE["topic"]
-    token = fake.add_channel(YOUTUBE_CHANNEL)
-    with conn.transaction():
-        channel = conn.execute(
-            "INSERT INTO channels (brand_name, track, youtube_channel_id, autopilot_consent_at, max_uploads_per_day) "
-            "VALUES (%s,'niche',%s,now(),2) RETURNING id", (bible["show"]["name"], YOUTUBE_CHANNEL)).fetchone()["id"]
-        vault = Vault(TOKEN_KEY)
-        conn.execute(
-            "INSERT INTO oauth_credentials (channel_id, google_account, refresh_token_enc, key_id, scopes) "
-            "VALUES (%s,'synthetic@example.invalid',%s,%s,'{}')",
-            (channel, vault.seal(token, f"refresh:{channel}"), vault.key_id))
-        book = conn.execute("INSERT INTO show_bibles (channel_id) VALUES (%s) RETURNING id", (channel,)).fetchone()
-        version = conn.execute(
-            "INSERT INTO show_bible_versions (show_bible_id, version, bible, created_by) VALUES (%s,1,%s,'e2e') "
-            "RETURNING id", (book["id"], Jsonb(bible))).fetchone()["id"]
-        series = conn.execute("INSERT INTO series (channel_id, name, premise) VALUES (%s,'Sample','synthetic') "
-                              "RETURNING id", (channel,)).fetchone()["id"]
-        topic_id = conn.execute(
-            "INSERT INTO topics (channel_id, headline, dedupe_hash, sources) VALUES (%s,%s,'sample',%s) RETURNING id",
-            (channel, topic["headline"], Jsonb(topic["sources"]))).fetchone()["id"]
-        return str(conn.execute(
-            "INSERT INTO videos (idempotency_key, channel_id, topic_id, series_id, show_bible_version_id, kind) "
-            "VALUES ('sample:1',%s,%s,%s,%s,'long_form') RETURNING id", (channel, topic_id, series, version)
-        ).fetchone()["id"])
+    name = bible["show"]["name"]
+    path = factory.work / "show_bible.json"
+    path.write_text(json.dumps(bible))
+    factory.intake("add-channel", "--bible", str(path), "--confirm")
+    sources = [arg for s in topic["sources"]
+               for arg in ("--source", f"{s['title']}|{s['url']}|{s.get('excerpt', '')}")]
+    added = factory.intake("add-topic", "--channel", name, "--headline", topic["headline"], *sources)
+    queued = factory.intake("queue-video", "--channel", name, "--topic-id", added["topic_id"])
+
+    with connect(factory.url) as conn:
+        connect_channel(conn, name, "synthetic@example.invalid", Vault(TOKEN_KEY),
+                        OAuthClient("client-id", "client-secret"), factory.fake.endpoints,
+                        confirm=lambda question: True, get_code=_consent(factory.fake, YOUTUBE_CHANNEL))
+        # For this synthetic channel only, so the episode and its Short both upload in one run.
+        conn.execute("UPDATE channels SET max_uploads_per_day = 2 WHERE brand_name = %s", (name,))
+    # Intake creates channels paused; this is the factory switch on the home screen.
+    factory.api("POST", "/api/v1/factory/toggle").raise_for_status()
+    return queued["video_id"]
+
+
+def _consent(fake: FakeYouTube, channel_id: str):
+    """Plays the person in the browser: approves and returns to the loopback redirect."""
+    def get_code(auth_url, state):
+        redirect = "http://127.0.0.1:9999"
+        fake.challenge = parse_qs(urlsplit(auth_url(redirect)).query)["code_challenge"][0]
+        fake.add_channel(channel_id)
+        fake.codes["e2e-code"] = channel_id
+        return "e2e-code", redirect
+    return get_code
 
 
 class Factory:
@@ -63,8 +77,15 @@ class Factory:
         self.log = work / "worker.log"
         self.calls = work / "model_calls.jsonl"
         self.process: subprocess.Popen | None = None
+        self.server: subprocess.Popen | None = None
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            self.port = probe.getsockname()[1]
+        self.api_url = f"http://127.0.0.1:{self.port}"
         self.env = {**os.environ, "CONTENTOS_OBJECT_DIR": str(self.objects), "DATABASE_URL": url,
-                    "CONTENTOS_GOLD_DIR": str(work / "gold"),
+                    "CONTENTOS_GOLD_DIR": str(work / "gold"), "CONTENTOS_CLI_TOKEN": CLI_TOKEN,
+                    "CONTENTOS_SIGNING_SECRET": "synthetic-e2e-signing-secret", "HOST": "127.0.0.1",
+                    "PORT": str(self.port), "CONTENTOS_S3_ENDPOINT": "",
                     "CONTENTOS_TOKEN_KEY": base64.urlsafe_b64encode(TOKEN_KEY).decode()}
         for name in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "TELEGRAM_BOT_TOKEN"):
             self.env.pop(name, None)
@@ -85,8 +106,55 @@ class Factory:
             self.process.wait()
         self.process = None
 
+    def intake(self, *args: str) -> dict:
+        done = subprocess.run([sys.executable, "-m", "contentos.intake", *args], cwd=ROOT, env=self.env,
+                              capture_output=True, text=True)
+        if done.returncode:
+            raise AssertionError(f"intake {args[0]} failed: {done.stderr}")
+        return json.loads(done.stdout)
+
+    def api(self, method: str, path: str) -> httpx.Response:
+        """One request to a real API process, signed in with the command-line token."""
+        if self.server is None:
+            with (self.work / "api.log").open("ab") as out:
+                self.server = subprocess.Popen([sys.executable, "-m", "contentos_api"], cwd=ROOT, env=self.env,
+                                               stdout=out, stderr=out)
+            deadline = time.monotonic() + 30
+            while True:
+                try:
+                    httpx.get(f"{self.api_url}/healthz", timeout=2).raise_for_status()
+                    break
+                except httpx.HTTPError:
+                    if self.server.poll() is not None or time.monotonic() > deadline:
+                        raise AssertionError((self.work / "api.log").read_text()[-4000:])
+                    time.sleep(0.2)
+        return httpx.request(method, self.api_url + path, headers={"Authorization": f"Bearer {CLI_TOKEN}"}, timeout=30)
+
+    def signed_link(self, video_id) -> str:
+        reply = self.api("GET", f"/api/v1/videos/{video_id}/preview-url")
+        reply.raise_for_status()
+        return self.api_url + reply.json()["url"]
+
+    def play(self, video_id, save: Path) -> dict:
+        """Play the finished video the way a phone gets it: a signed link, no credential on the request."""
+        link = self.signed_link(video_id)
+        reply = httpx.get(link, timeout=60)
+        reply.raise_for_status()
+        save.write_bytes(reply.content)
+        part = httpx.get(link, headers={"Range": "bytes=0-1023"}, timeout=30)
+        # Decodes every frame over HTTP; any damage or refused range request fails here.
+        subprocess.run(["ffmpeg", "-v", "error", "-xerror", "-i", link, "-f", "null", "-"], check=True,
+                       capture_output=True)
+        return {"content_type": reply.headers["content-type"], "bytes": len(reply.content),
+                "sha256": hashlib.sha256(reply.content).hexdigest(), "range_status": part.status_code,
+                "tampered_status": httpx.get(link[:-4] + ("0000" if link[-4:] != "0000" else "1111")).status_code,
+                "unsigned_status": httpx.get(link.split("&sig=")[0]).status_code, "decoded": True}
+
     def close(self) -> None:
         self.kill()
+        if self.server:
+            self.server.kill()
+            self.server.wait()
         self.fake.close()
 
     def wait(self, condition, timeout_s: float = 900, every_s: float = 0.1, stop_on_hold: bool = True):

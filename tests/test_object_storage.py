@@ -164,7 +164,7 @@ def test_home_screen_returns_short_lived_signed_video_links(tmp_path: Path, monk
     monkeypatch.setenv("DATABASE_URL", url)
     monkeypatch.setenv("CONTENTOS_OBJECT_DIR", str(tmp_path))
     monkeypatch.setenv("CONTENTOS_SIGNING_SECRET", "home-signing-secret")
-    monkeypatch.setenv("CONTENTOS_CLI_TOKEN", "cli-test-tok")
+    monkeypatch.setenv("CONTENTOS_CLI_TOKEN", "cli-test-token-0123456")
     db.migrate(url)
 
     try:
@@ -218,7 +218,7 @@ def test_home_screen_returns_short_lived_signed_video_links(tmp_path: Path, monk
         # Authenticated preview-url refresh endpoint works too
         refresh = client.get(
             f"/api/v1/videos/{vid['id']}/preview-url?ttl_seconds=120",
-            headers={"Authorization": "Bearer cli-test-tok"},
+            headers={"Authorization": "Bearer cli-test-token-0123456"},
         )
         assert refresh.status_code == 200
         assert refresh.json()["url"].startswith("/api/v1/media/signed?")

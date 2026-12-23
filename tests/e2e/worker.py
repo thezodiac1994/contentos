@@ -11,6 +11,7 @@ from contentos.pipeline.production import Production
 from contentos.pipeline.run import serve
 from contentos.router.factory import build_router
 from contentos.router.providers import FakeProvider
+from contentos.storage import object_store_from_env
 from contentos.youtube.api import OAuthClient
 from contentos.youtube.upload import CHUNK_UNIT, Settings, Uploader
 from contentos.youtube.vault import Vault
@@ -29,8 +30,10 @@ def main(url: str, youtube: str, call_log: str) -> None:
         return FIXTURE["answers"][request.task]
 
     settings = Settings(Vault(TOKEN_KEY), OAuthClient("client-id", "client-secret"), endpoints_at(youtube),
-                        chunk_bytes=CHUNK_UNIT, gap=timedelta(0))
-    handlers = {**Pipeline(embed=fake_embed, target_minutes=1.2).handlers(), **Production(youtube=settings.endpoints).handlers(),
+                        chunk_bytes=CHUNK_UNIT, gap=timedelta(0), store=object_store_from_env())
+    handlers = {**Pipeline(embed=fake_embed, target_minutes=1.2).handlers(), 
+                **Production(youtube=settings.endpoints, store=settings.store).handlers(),
+               
                 **Uploader(settings).handlers()}
     serve(url, "e2e-worker", handlers,
           lambda conn: build_router(conn, providers={"anthropic": FakeProvider(answer)}),

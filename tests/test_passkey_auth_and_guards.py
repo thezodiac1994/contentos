@@ -19,6 +19,8 @@ from webauthn.helpers import base64url_to_bytes, bytes_to_base64url
 
 from contentos import db
 from contentos.auth import SESSION_COOKIE, PasskeyService
+from contentos.intake import IntakeService
+from contentos.storage import LocalObjectStore
 from contentos_api.app import app
 
 ORIGIN = "http://localhost:3000"
@@ -127,7 +129,7 @@ def temp_db(monkeypatch):
 
 
 def test_every_live_route_refuses_unauthenticated_requests(temp_db):
-    client = TestClient(app)
+    client = TestClient(app, headers={"Origin": ORIGIN})
     dummy_id = str(uuid.uuid4())
     protected_calls = [
         ("GET", "/api/v1/home", None),
@@ -151,7 +153,7 @@ def test_every_live_route_refuses_unauthenticated_requests(temp_db):
 
 def test_passkey_lifecycle_two_users_second_device_signout_and_expiry(temp_db, monkeypatch):
     svc = PasskeyService(db_url=temp_db)
-    client = TestClient(app)
+    client = TestClient(app, headers={"Origin": ORIGIN})
 
     # 1. Status starts in needs_setup=True
     st = client.get("/api/v1/auth/status").json()
@@ -185,7 +187,7 @@ def test_passkey_lifecycle_two_users_second_device_signout_and_expiry(temp_db, m
 
     # 3. Add a second device for the same user
     dev_code = client.post("/api/v1/auth/devices/code").json()["code"]
-    client2 = TestClient(app)
+    client2 = TestClient(app, headers={"Origin": ORIGIN})
     opt2 = client2.post("/api/v1/auth/register/options", json={"setup_code": dev_code}).json()
     auth1_laptop = _SoftAuthenticator()
     cred2 = auth1_laptop.make_registration_credential(opt2["options"]["challenge"])
@@ -217,7 +219,7 @@ def test_passkey_lifecycle_two_users_second_device_signout_and_expiry(temp_db, m
     # 6. Invite second person (max 2 users)
     inv = client.post("/api/v1/auth/invite", json={"display_name": "Co-Owner"})
     assert inv.status_code == 200
-    client_co = TestClient(app)
+    client_co = TestClient(app, headers={"Origin": ORIGIN})
     opt_co = client_co.post(
         "/api/v1/auth/register/options", json={"setup_code": inv.json()["code"]}
     ).json()
@@ -258,3 +260,76 @@ def test_passkey_lifecycle_two_users_second_device_signout_and_expiry(temp_db, m
         "/api/v1/home", headers={"Authorization": "Bearer cli-secret-token-xyz"}
     )
     assert ok.status_code == 200
+
+
+def _register(client, service, code, authenticator):
+    options = client.post("/api/v1/auth/register/options", json={"setup_code": code}).json()
+    credential = authenticator.make_registration_credential(options["options"]["challenge"])
+    return options, client.post("/api/v1/auth/register/verify",
+                                json={"challenge_id": options["challenge_id"], "credential": credential})
+
+
+def test_codes_and_challenges_work_once_and_expire(temp_db):
+    service = PasskeyService(db_url=temp_db)
+    client = TestClient(app, headers={"Origin": ORIGIN})
+    authenticator = _SoftAuthenticator()
+
+    stale = service.create_setup_code(purpose="first_user", display_name="Owner",
+                                      now=datetime.now(timezone.utc) - timedelta(minutes=16))["code"]
+    assert client.post("/api/v1/auth/register/options", json={"setup_code": stale}).status_code == 400
+
+    code = service.create_setup_code(purpose="first_user", display_name="Owner")["code"]
+    options = client.post("/api/v1/auth/register/options", json={"setup_code": code}).json()
+    bad = _SoftAuthenticator(origin="https://evil.example").make_registration_credential(
+        options["options"]["challenge"])
+    assert client.post("/api/v1/auth/register/verify",
+                       json={"challenge_id": options["challenge_id"], "credential": bad}).status_code == 400
+    # The failed attempt spent the challenge: the right answer to it no longer works.
+    good = authenticator.make_registration_credential(options["options"]["challenge"])
+    assert client.post("/api/v1/auth/register/verify",
+                       json={"challenge_id": options["challenge_id"], "credential": good}).status_code == 400
+
+    assert _register(client, service, code, authenticator)[1].status_code == 200
+    assert client.post("/api/v1/auth/register/options", json={"setup_code": code}).status_code == 400
+
+
+def test_the_session_cookie_is_protected(temp_db, monkeypatch):
+    service = PasskeyService(db_url=temp_db)
+    client = TestClient(app, headers={"Origin": ORIGIN})
+    code = service.create_setup_code(purpose="first_user", display_name="Owner")["code"]
+    _, verified = _register(client, service, code, _SoftAuthenticator())
+    cookie = verified.headers["set-cookie"].lower()
+    assert "httponly" in cookie and "samesite=strict" in cookie and "secure" not in cookie  # plain-HTTP localhost
+
+    for origin in ("https://evil.example", "http://testserver", "null"):
+        assert client.post("/api/v1/auth/devices/code", headers={"Origin": origin}).status_code == 403
+    no_origin = TestClient(app, cookies={SESSION_COOKIE: client.cookies[SESSION_COOKIE]})
+    for path in ("/api/v1/auth/devices/code", "/api/v1/auth/logout", "/api/v1/factory/toggle"):
+        assert no_origin.post(path).status_code == 403
+
+    # A device added from a session is bound to that session, not to whoever learns the challenge id.
+    options = client.post("/api/v1/auth/register/options", json={}).json()
+    credential = _SoftAuthenticator().make_registration_credential(options["options"]["challenge"])
+    stranger = TestClient(app, headers={"Origin": ORIGIN})
+    assert stranger.post("/api/v1/auth/register/verify",
+                         json={"challenge_id": options["challenge_id"], "credential": credential}).status_code == 400
+
+    monkeypatch.setenv("CONTENTOS_RP_ORIGIN", "https://factory.example")
+    cleared = client.post("/api/v1/auth/logout", headers={"Origin": "https://factory.example"}).headers["set-cookie"]
+    assert "secure" in cleared.lower()
+
+
+def test_no_secret_has_a_usable_default(temp_db, monkeypatch, tmp_path):
+    client = TestClient(app)
+    for name, value in (("CONTENTOS_CLI_TOKEN", "replace-with-random-cli-token"), ("CONTENTOS_CLI_TOKEN", "short"),
+                        ("LABEL_TOKEN", "a-label-token-long-enough")):
+        monkeypatch.delenv("CONTENTOS_CLI_TOKEN", raising=False)
+        monkeypatch.setenv(name, value)
+        assert client.get("/api/v1/home", headers={"Authorization": f"Bearer {value}"}).status_code == 401
+    for value in ("", "replace-with-32-byte-random-hex"):
+        monkeypatch.setenv("CONTENTOS_SIGNING_SECRET", value)
+        with pytest.raises(RuntimeError, match="CONTENTOS_SIGNING_SECRET"):
+            LocalObjectStore(tmp_path).signed_get_url("masters/a.mp4")
+        with pytest.raises(RuntimeError, match="CONTENTOS_SIGNING_SECRET"):
+            IntakeService(db_url=temp_db)._sign_channel_confirmation({}, "niche", 1)
+

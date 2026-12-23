@@ -362,8 +362,8 @@ def test_live_api_auth_no_contradiction_and_actions(pg_db_url: str, monkeypatch:
             (ch1,),
         ).fetchone()["id"]
 
-    # 1. Auth guard: with LABEL_TOKEN set, unauthenticated requests to /api/v1/home are refused (401)
-    monkeypatch.setenv("LABEL_TOKEN", "secret-api-token-xyz")
+    # 1. Auth guard: with CONTENTOS_CLI_TOKEN set, unauthenticated requests to /api/v1/home are refused (401)
+    monkeypatch.setenv("CONTENTOS_CLI_TOKEN", "secret-api-token-xyz")
     monkeypatch.delenv("CONTENTOS_API_TOKEN", raising=False)
     client = TestClient(api_module.app, base_url="http://127.0.0.1:8000")
 
