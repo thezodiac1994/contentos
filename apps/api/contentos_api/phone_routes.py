@@ -1,13 +1,16 @@
-"""Live API routes for the Mobile Command Center and Telegram webhook mounting."""
+"""Live API routes for the Mobile Command Center, signed media playback, and Telegram webhook."""
 
 from __future__ import annotations
 
+import mimetypes
 import os
 from typing import Any
 
-from fastapi import APIRouter, FastAPI, HTTPException
+from fastapi import APIRouter, FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+from contentos import db
 from contentos.ops import (
     ActionKind,
     OpsService,
@@ -17,6 +20,7 @@ from contentos.ops import (
     TelegramConfig,
     create_telegram_router,
 )
+from contentos.storage import LocalObjectStore, object_store_from_env
 
 
 class BreakerActionRequest(BaseModel):
@@ -31,18 +35,64 @@ def create_phone_api_router(db_url: str | None = None) -> APIRouter:
     def _deps() -> tuple[PostgresOpsBackend, PostgresOpsStore]:
         return PostgresOpsBackend(db_url), PostgresOpsStore(db_url)
 
-    def _actor() -> str:
-        return os.environ.get("LABELLER", "owner")
+    def _actor(request: Request) -> str:
+        return str(getattr(request.state, "actor", os.environ.get("LABELLER", "owner")))
 
     @router.get("/home")
     def get_home() -> dict[str, Any]:
         backend, store = _deps()
-        return backend.get_home_data(store)
+        return backend.get_home_data(store, object_store=object_store_from_env())
+
+    @router.get("/videos/{video_id}/preview-url")
+    def get_video_preview_url(
+        video_id: str, ttl_seconds: int = Query(default=300, ge=30, le=900)
+    ) -> dict[str, Any]:
+        with db.connect(db_url) as conn:
+            row = conn.execute(
+                "SELECT id::text AS id, master_object_key FROM videos WHERE id = %s",
+                (video_id,),
+            ).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Video not found")
+        raw_key = str(row["master_object_key"] or "").strip()
+        if not raw_key:
+            raise HTTPException(status_code=404, detail="No rendered master video stored yet")
+        if raw_key.startswith("/demo/"):
+            return {"video_id": row["id"], "url": raw_key, "ttl_seconds": ttl_seconds}
+        obj_store = object_store_from_env()
+        url = obj_store.signed_get_url(raw_key, ttl_seconds=ttl_seconds)
+        return {"video_id": row["id"], "url": url, "ttl_seconds": ttl_seconds}
+
+    @router.get("/media/signed")
+    def serve_signed_media(
+        key: str = Query(min_length=1, max_length=512),
+        exp: int = Query(...),
+        sig: str = Query(min_length=32, max_length=128),
+    ) -> FileResponse:
+        obj_store = object_store_from_env()
+        if not isinstance(obj_store, LocalObjectStore):
+            raise HTTPException(
+                status_code=400, detail="Signed local media endpoint is only active for local storage"
+            )
+        try:
+            target = obj_store.verify_signed_params(key=key, exp=exp, sig=sig)
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except (FileNotFoundError, ValueError) as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        ctype, _ = mimetypes.guess_type(target.name)
+        return FileResponse(
+            target,
+            media_type=ctype or "application/octet-stream",
+            headers={"Cache-Control": "private, max-age=60"},
+        )
 
     @router.post("/alerts/{alert_id}/actions")
-    def apply_alert_action(alert_id: str, body: BreakerActionRequest) -> dict[str, Any]:
+    def apply_alert_action(
+        request: Request, alert_id: str, body: BreakerActionRequest
+    ) -> dict[str, Any]:
         backend, store = _deps()
-        actor = _actor()
+        actor = _actor(request)
         outcome, record = store.consume_token(body.token, actor=actor)
         if outcome == "not_found":
             raise HTTPException(status_code=404, detail="Action token not found")
@@ -52,7 +102,7 @@ def create_phone_api_router(db_url: str | None = None) -> APIRouter:
             return {
                 "status": "already_handled",
                 "message": "Already handled.",
-                "data": backend.get_home_data(store),
+                "data": backend.get_home_data(store, object_store=object_store_from_env()),
             }
         assert record is not None
         if record.alert_id != alert_id or record.action != body.action:
@@ -65,28 +115,28 @@ def create_phone_api_router(db_url: str | None = None) -> APIRouter:
         return {
             "status": "handled",
             "message": message,
-            "data": backend.get_home_data(store),
+            "data": backend.get_home_data(store, object_store=object_store_from_env()),
         }
 
     @router.post("/mutations/{mutation_id}/undo")
-    def undo_mutation(mutation_id: str) -> dict[str, Any]:
+    def undo_mutation(request: Request, mutation_id: str) -> dict[str, Any]:
         backend, store = _deps()
         try:
-            message = backend.undo_rsi_mutation(mutation_id, actor=_actor())
+            message = backend.undo_rsi_mutation(mutation_id, actor=_actor(request))
         except ValueError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         status = "already_handled" if message.startswith("Already rolled back") else "handled"
         return {
             "status": status,
             "message": message,
-            "data": backend.get_home_data(store),
+            "data": backend.get_home_data(store, object_store=object_store_from_env()),
         }
 
     @router.post("/factory/toggle")
-    def toggle_factory() -> dict[str, Any]:
+    def toggle_factory(request: Request) -> dict[str, Any]:
         backend, store = _deps()
-        backend.toggle_factory(actor=_actor())
-        return backend.get_home_data(store)
+        backend.toggle_factory(actor=_actor(request))
+        return backend.get_home_data(store, object_store=object_store_from_env())
 
     return router
 

@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import {
   Activity,
   AlertTriangle,
@@ -232,6 +233,29 @@ export function CommandCenter({
     setData(fresh);
     showToast("Demo data reset.");
   };
+
+  if (error === "AUTH_REQUIRED") {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-zinc-950 p-4">
+        <Card className="w-full max-w-[360px]">
+          <CardHeader>
+            <CardTitle className="text-base">Passkey sign-in required</CardTitle>
+            <CardDescription>
+              All live ContentOS routes require a registered passkey session.
+            </CardDescription>
+          </CardHeader>
+          <CardFooter>
+            <Link href="/signin" className="w-full">
+              <Button variant="primary" size="md" className="w-full">
+                <KeyRound className="h-4 w-4" />
+                Sign in with passkey
+              </Button>
+            </Link>
+          </CardFooter>
+        </Card>
+      </div>
+    );
+  }
 
   if (error) {
     return (

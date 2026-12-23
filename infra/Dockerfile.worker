@@ -1,0 +1,42 @@
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    DEBIAN_FRONTEND=noninteractive \
+    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    curl \
+    ffmpeg \
+    fonts-dejavu-core \
+    fonts-liberation \
+    gnupg \
+    libpq-dev \
+    tesseract-ocr \
+  && mkdir -p /etc/apt/keyrings \
+  && curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key \
+     | gpg --dearmor -o /etc/apt/keyrings/nodesource.gpg \
+  && echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_22.x nodistro main" \
+     > /etc/apt/sources.list.d/nodesource.list \
+  && apt-get update && apt-get install -y --no-install-recommends nodejs \
+  && corepack enable \
+  && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+COPY pyproject.toml package.json pnpm-workspace.yaml pnpm-lock.yaml ./
+COPY packages/contracts ./packages/contracts
+COPY workers ./workers
+COPY apps/api ./apps/api
+COPY db ./db
+
+RUN pip install --no-cache-dir -e . \
+  && python -m playwright install --with-deps chromium
+
+RUN mkdir -p /data/objects
+ENV CONTENTOS_OBJECT_DIR=/data/objects
+
+HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \
+  CMD python -c "import os, psycopg; psycopg.connect(os.environ['DATABASE_URL']).close()" || exit 1
+
+CMD ["python", "-m", "contentos.pipeline.run"]

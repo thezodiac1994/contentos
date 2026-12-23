@@ -10,54 +10,96 @@ from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 
 from contentos import db
+from contentos.auth import SESSION_COOKIE, PasskeyService
 from contentos.quality import gold
+from contentos_api.auth_routes import create_auth_router
+from contentos_api.intake_routes import create_intake_router
 from contentos_api.phone_routes import create_phone_api_router, mount_telegram_from_env
 
 LOOPBACK = {"127.0.0.1", "::1", "localhost"}
 COOKIE = "label_token"
 
+# Public WebAuthn handshake endpoints (they establish or clear a passkey session).
+PUBLIC_API_PATHS = frozenset(
+    {
+        "/api/v1/auth/status",
+        "/api/v1/auth/register/options",
+        "/api/v1/auth/register/verify",
+        "/api/v1/auth/login/options",
+        "/api/v1/auth/login/verify",
+        "/api/v1/auth/logout",
+        "/api/v1/media/signed",  # Self-authenticated via short-lived HMAC signature + expiry.
+    }
+)
+
 app = FastAPI(title="ContentOS", docs_url=None, redoc_url=None, openapi_url=None)
+app.include_router(create_auth_router())
+app.include_router(create_intake_router())
 app.include_router(create_phone_api_router())
 mount_telegram_from_env(app)
 
 
-def _extract_bearer(request: Request) -> str:
+def _extract_cli_token(request: Request) -> str:
     auth = request.headers.get("authorization", "")
     if auth.lower().startswith("bearer "):
         return auth[7:].strip()
     return request.headers.get("x-api-token", "").strip()
 
 
+def _origin_allowed(request: Request) -> bool:
+    origin = request.headers.get("origin")
+    if not origin:
+        return True
+    req_netloc = urlsplit(origin).netloc
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or ""
+    rp_origin = os.environ.get("CONTENTOS_RP_ORIGIN", "").strip()
+    if req_netloc == host:
+        return True
+    if rp_origin and origin.rstrip("/") == rp_origin.rstrip("/"):
+        return True
+    return False
+
+
 @app.middleware("http")
 async def guard(request: Request, call_next):
     path = request.url.path
-    if path == "/healthz":
+    if path in ("/healthz", "/health"):
         return await call_next(request)
     # Telegram webhooks authenticate via X-Telegram-Bot-Api-Secret-Token + chat allowlist in the router.
     if path == "/webhooks/telegram" or path.startswith("/webhooks/telegram/"):
         return await call_next(request)
     if path.startswith("/api/v1/"):
-        api_token = os.environ.get("CONTENTOS_API_TOKEN") or os.environ.get("LABEL_TOKEN")
-        if request.method == "POST":
-            origin = request.headers.get("origin")
-            if origin and urlsplit(origin).netloc != request.headers.get("host"):
-                return JSONResponse({"detail": "cross-site request refused"}, 403)
-        if not api_token:
-            client = request.client.host if request.client else ""
-            if client not in LOOPBACK or request.url.hostname not in LOOPBACK:
-                return JSONResponse(
-                    {"detail": "set LABEL_TOKEN or CONTENTOS_API_TOKEN for non-loopback access"},
-                    403,
-                )
+        if request.method in ("POST", "PUT", "PATCH", "DELETE") and not _origin_allowed(request):
+            return JSONResponse({"detail": "cross-site request refused"}, 403)
+        if path in PUBLIC_API_PATHS:
             return await call_next(request)
-        bearer = _extract_bearer(request)
-        cookie_tok = request.cookies.get(COOKIE, "")
-        valid = (bearer and hmac.compare_digest(bearer.encode(), api_token.encode())) or (
-            cookie_tok and hmac.compare_digest(cookie_tok.encode(), api_token.encode())
-        )
-        if not valid:
-            return JSONResponse({"detail": "Authentication required"}, 401)
-        return await call_next(request)
+
+        # 1. Passkey session cookie (primary auth for browser / phone).
+        session_token = request.cookies.get(SESSION_COOKIE, "")
+        if session_token:
+            try:
+                sess = PasskeyService().validate_session(session_token)
+            except Exception:
+                sess = None
+            if sess is not None:
+                request.state.session_user = sess
+                request.state.actor = sess.handle
+                return await call_next(request)
+
+        # 2. Bearer / X-API-Token for command-line use only (never cookie, no loopback bypass).
+        cli_secret = (
+            os.environ.get("CONTENTOS_CLI_TOKEN")
+            or os.environ.get("CONTENTOS_API_TOKEN")
+            or os.environ.get("LABEL_TOKEN")
+            or ""
+        ).strip()
+        bearer = _extract_cli_token(request)
+        if cli_secret and bearer and hmac.compare_digest(bearer.encode(), cli_secret.encode()):
+            request.state.session_user = None
+            request.state.actor = "cli"
+            return await call_next(request)
+
+        return JSONResponse({"detail": "Passkey sign-in required"}, 401)
     token = os.environ.get("LABEL_TOKEN")
     if request.method == "POST":
         origin = request.headers.get("origin")

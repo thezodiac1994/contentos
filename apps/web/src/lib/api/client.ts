@@ -39,10 +39,8 @@ export class ContentOSApiClient {
   }
 
   private buildHeaders(extra: Record<string, string> = {}): Record<string, string> {
-    const token = process.env.NEXT_PUBLIC_API_TOKEN?.trim();
     return {
       Accept: "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...this.auth.getAuthHeaders(),
       ...extra,
     };
@@ -63,8 +61,12 @@ export class ContentOSApiClient {
     }
     const resp = await fetch(this.apiUrl("/api/v1/home"), {
       headers: this.buildHeaders(),
+      credentials: "include",
       cache: "no-store",
     });
+    if (resp.status === 401) {
+      throw new Error("AUTH_REQUIRED");
+    }
     if (!resp.ok) {
       throw new Error(`Failed to fetch home screen (${resp.status})`);
     }
@@ -124,6 +126,7 @@ export class ContentOSApiClient {
       this.apiUrl(`/api/v1/alerts/${encodeURIComponent(alertId)}/actions`),
       {
         method: "POST",
+        credentials: "include",
         headers: this.buildHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ action, token }),
       },
@@ -161,6 +164,7 @@ export class ContentOSApiClient {
       this.apiUrl(`/api/v1/mutations/${encodeURIComponent(mutationId)}/undo`),
       {
         method: "POST",
+        credentials: "include",
         headers: this.buildHeaders(),
       },
     );
@@ -181,6 +185,7 @@ export class ContentOSApiClient {
 
     const resp = await fetch(this.apiUrl("/api/v1/factory/toggle"), {
       method: "POST",
+      credentials: "include",
       headers: this.buildHeaders(),
     });
     if (!resp.ok) {

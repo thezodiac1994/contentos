@@ -404,7 +404,13 @@ class PostgresOpsBackend:
                 return f"Already rolled back {existing['param_path']}"
             return f"Rolled back {row['param_path']} to {row['old_value']}"
 
-    def get_home_data(self, store: PostgresOpsStore) -> dict[str, Any]:
+    def get_home_data(
+        self,
+        store: PostgresOpsStore,
+        *,
+        object_store: Any | None = None,
+        signed_url_ttl_seconds: int = 300,
+    ) -> dict[str, Any]:
         """Build the Mobile Command Center JSON payload from PostgreSQL."""
         now = datetime.now(timezone.utc)
         with self._connect() as conn:
@@ -526,11 +532,17 @@ class PostgresOpsBackend:
                     else None
                 )
 
-                preview_url = (
-                    r["master_object_key"]
-                    if r["master_object_key"] and str(r["master_object_key"]).startswith("/")
-                    else None
-                )
+                raw_key = str(r["master_object_key"]).strip() if r["master_object_key"] else ""
+                if not raw_key:
+                    preview_url = None
+                elif raw_key.startswith("/demo/"):
+                    preview_url = raw_key
+                elif object_store is not None:
+                    preview_url = object_store.signed_get_url(
+                        raw_key, ttl_seconds=signed_url_ttl_seconds
+                    )
+                else:
+                    preview_url = raw_key if raw_key.startswith("/") else None
                 poster_url = (
                     "/demo/solar-sail-poster.png"
                     if preview_url and "solar-sail" in preview_url
