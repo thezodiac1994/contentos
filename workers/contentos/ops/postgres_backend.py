@@ -543,13 +543,10 @@ class PostgresOpsBackend:
                     )
                 else:
                     preview_url = raw_key if raw_key.startswith("/") else None
-                poster_url = (
-                    "/demo/solar-sail-poster.png"
-                    if preview_url and "solar-sail" in preview_url
-                    else "/demo/lighthouse-poster.png"
-                    if preview_url
-                    else None
-                )
+                # Only the demo clips have posters; a real video must not wear one of theirs.
+                poster_url = None
+                if raw_key.startswith("/demo/"):
+                    poster_url = f"/demo/{'solar-sail' if 'solar-sail' in raw_key else 'lighthouse'}-poster.png"
 
                 todays_videos.append(
                     {

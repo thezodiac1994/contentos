@@ -29,19 +29,18 @@ make worker  # the real queue worker; resumes where it stopped
 | `apps/api/` | The labelling page and the home screen's API |
 | `shows/placeholder-show/` | A fictional show bible. No niche has been chosen |
 | `policies/` | Price book, profiles, brand-safety word lists, candidate subjects |
-| `infra/` | Compose file for development and a local Postgres helper |
+| `infra/` | The Compose stack, backup and restore, and a local Postgres helper |
 
 ## Setup
 
 With Docker:
 
 ```bash
-cp .env.example .env        # set POSTGRES_PASSWORD and LABEL_TOKEN
+cp .env.example .env        # set POSTGRES_PASSWORD, LABEL_TOKEN and CONTENTOS_SIGNING_SECRET
 docker compose --env-file .env -f infra/compose.yaml up --build
 ```
 
-Open <http://localhost:8000/label?token=YOUR_TOKEN>. The port is published on this machine only.
-To label from a phone without Docker, see below.
+Open <https://localhost/> for the app and <https://localhost/label?token=YOUR_TOKEN> for labelling.
 
 Without Docker (Ubuntu 24.04):
 
@@ -61,6 +60,31 @@ HOST=0.0.0.0 LABEL_TOKEN="$(openssl rand -hex 16)" sh -c 'echo $LABEL_TOKEN; mak
 ```
 
 Then open `http://<computer-ip>:8000/label?token=<token>`. This is plain HTTP, so use it only at home.
+
+## Sign-in and intake
+
+The app uses passkeys for at most two people. Make the first one-time code on the server, then enter it
+at `/signin` (it lasts 15 minutes and works once):
+
+```bash
+python -m contentos.auth bootstrap --name "Your name"
+```
+
+`CONTENTOS_RP_ORIGIN` must be exactly the address in the browser: requests from any other origin are
+refused. Secrets have no defaults; `CONTENTOS_SIGNING_SECRET` must be set for media links, and
+`CONTENTOS_CLI_TOKEN` (optional, for scripts) must be at least 16 random characters.
+
+Add work from `/intake` or the command line. A figure in a script can only be traced to a source whose
+quoted passage you give, and a long video needs at least five sources:
+
+```bash
+python -m contentos.intake add-channel --bible show_bible.json --confirm
+python -m contentos.intake add-topic --channel "Name" --headline "..." --source "Title|URL|Quoted passage"
+python -m contentos.intake queue-video --channel "Name" --topic-id <id>
+python -m contentos.youtube connect --channel "Name" --google-account you@example.com
+```
+
+A new channel starts paused; the factory switch on the home screen starts it.
 
 ## Labelling
 
