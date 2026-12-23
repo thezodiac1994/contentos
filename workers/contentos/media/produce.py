@@ -32,7 +32,13 @@ def voice_scene(
 
 
 def sfx_cues(manifest: SceneManifest) -> list[tuple[str, float]]:
-    """A chime on the opening and closing cards, a soft whoosh on every other scene change."""
+    """(name, time in the video) for every effect.
+
+    The manifest's own cues win. A manifest with no `sfx` field on any scene gets the default: a chime
+    on the opening and closing cards and a soft whoosh on every other scene change.
+    """
+    if any(s.sfx is not None for s in manifest.scenes):
+        return [(cue.name, s.start_s + cue.at_s) for s in manifest.scenes for cue in s.sfx or []]
     return [
         ("chime" if i == 0 or s.composition_id in ("Outro", "ShortPayoff") else "whoosh", s.start_s)
         for i, s in enumerate(manifest.scenes)
@@ -43,9 +49,11 @@ def master_audio(manifest: SceneManifest, voice_dir: Path, work: Path) -> tuple[
     manifest = timed(manifest)
     total = manifest.scenes[-1].end_s
     clips = [mastering.Placement(voice_dir / s.voice.audio_path, s.start_s + LEAD_IN_S) for s in manifest.scenes]
-    cues = [mastering.Placement(synth.sfx(n, work / f"{n}.wav"), at) for n, at in sfx_cues(manifest)]
+    cues = sfx_cues(manifest)
+    sounds = {name: synth.sfx(name, work / f"{name}.wav") for name in {n for n, _ in cues}}
+    effects = [mastering.Placement(sounds[name], at) for name, at in cues]
     bed = synth.music_bed(work / "bed.wav")
-    stems, duck_db = mastering.build_stems(clips, cues, bed, total, work / "stems")
+    stems, duck_db = mastering.build_stems(clips, effects, bed, total, work / "stems")
     mastered = work / "master.m4a"
     lufs, peak = mastering.master(stems, mastered)
     return mastered, mastering.MasterReport(lufs, peak, round(duck_db, 2), round(total, 3))
