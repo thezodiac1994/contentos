@@ -21,7 +21,7 @@ from contentos import db
 from contentos.auth import SESSION_COOKIE, PasskeyService
 from contentos.intake import IntakeService
 from contentos.storage import LocalObjectStore
-from contentos_api.app import app
+from contentos_api.app import app, auth_rate_limiter
 
 ORIGIN = "http://localhost:3000"
 RP_ID = "localhost"
@@ -136,6 +136,7 @@ def test_every_live_route_refuses_unauthenticated_requests(temp_db):
         ("POST", f"/api/v1/alerts/{dummy_id}/actions", {"action": "retry", "token": "a" * 24}),
         ("POST", f"/api/v1/mutations/{dummy_id}/undo", None),
         ("POST", "/api/v1/factory/toggle", None),
+        ("POST", f"/api/v1/channels/{dummy_id}/autopilot", {"action": "resume"}),
         ("GET", f"/api/v1/videos/{dummy_id}/preview-url", None),
         ("GET", "/api/v1/intake/overview", None),
         ("POST", "/api/v1/intake/channels/prepare", {"show_bible": {}, "niche": "tech"}),
@@ -332,4 +333,69 @@ def test_no_secret_has_a_usable_default(temp_db, monkeypatch, tmp_path):
             LocalObjectStore(tmp_path).signed_get_url("masters/a.mp4")
         with pytest.raises(RuntimeError, match="CONTENTOS_SIGNING_SECRET"):
             IntakeService(db_url=temp_db)._sign_channel_confirmation({}, "niche", 1)
+
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limiter():
+    auth_rate_limiter.reset()
+    yield
+    auth_rate_limiter.reset()
+
+
+def test_auth_rate_limiting_behind_caddy_and_forged_header_rejection(temp_db, monkeypatch):
+    monkeypatch.setenv("CONTENTOS_AUTH_RATE_LIMIT_PER_MIN", "3")
+    monkeypatch.setenv("CONTENTOS_SETUP_CODE_GLOBAL_LIMIT_PER_MIN", "20")
+    monkeypatch.delenv("CONTENTOS_TRUSTED_PROXIES", raising=False)
+
+    # 1. Untrusted direct peer: rotating forged X-Forwarded-For / X-Real-Client-IP CANNOT bypass limit.
+    direct = TestClient(app, headers={"Origin": ORIGIN}, client=("198.51.100.7", 50000))
+    for i in range(3):
+        r = direct.post(
+            "/api/v1/auth/register/options",
+            json={"setup_code": f"FAKE-{i}"},
+            headers={
+                "X-Forwarded-For": f"203.0.113.{i + 1}",
+                "X-Real-Client-IP": f"203.0.113.{i + 10}",
+            },
+        )
+        assert r.status_code == 400  # reached handler, invalid code
+    blocked = direct.post(
+        "/api/v1/auth/register/options",
+        json={"setup_code": "FAKE-99"},
+        headers={"X-Forwarded-For": "203.0.113.99", "X-Real-Client-IP": "203.0.113.99"},
+    )
+    assert blocked.status_code == 429
+    assert int(blocked.headers["retry-after"]) >= 1
+
+    # 2. Behind Caddy (trusted proxy CIDR): X-Real-Client-IP separates real clients,
+    #    while rotating forged X-Forwarded-For still cannot bypass the limit.
+    auth_rate_limiter.reset()
+    monkeypatch.setenv("CONTENTOS_TRUSTED_PROXIES", "172.18.0.0/16")
+    caddy = TestClient(app, headers={"Origin": ORIGIN}, client=("172.18.0.5", 44321))
+    for i in range(3):
+        r = caddy.post(
+            "/api/v1/auth/login/options",
+            headers={
+                "X-Real-Client-IP": "203.0.113.10",
+                "X-Forwarded-For": f"10.0.0.{i + 1}",
+            },
+        )
+        assert r.status_code == 400
+    assert (
+        caddy.post(
+            "/api/v1/auth/login/options",
+            headers={
+                "X-Real-Client-IP": "203.0.113.10",
+                "X-Forwarded-For": "10.0.0.99",
+            },
+        ).status_code
+        == 429
+    )
+    # A different real client behind Caddy is not affected by the first client's limit.
+    other = caddy.post(
+        "/api/v1/auth/login/options",
+        headers={"X-Real-Client-IP": "203.0.113.11"},
+    )
+    assert other.status_code == 400
+
 

@@ -9,9 +9,18 @@ export type RsiMutationItem = HomeCommandCenter["rsi_mutations"][number];
 export type BreakerCardItem = Alert;
 export type HomeVideoItem = VideoStatus;
 
+export interface ChannelControlItem {
+  channel_id: string;
+  brand_name: string;
+  track: string;
+  autopilot: "paused" | "safe_launch_mode" | "full_autopilot" | string;
+  needs_consent: boolean;
+}
+
 export interface HomeCommandCenterData extends HomeCommandCenter {
   breakers: BreakerCardItem[];
   todays_videos: HomeVideoItem[];
+  channels?: ChannelControlItem[];
 }
 
 export interface ActionResponse {

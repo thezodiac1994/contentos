@@ -28,6 +28,10 @@ class BreakerActionRequest(BaseModel):
     token: str = Field(min_length=16, max_length=48)
 
 
+class ChannelAutopilotRequest(BaseModel):
+    action: str = Field(pattern="^(pause|resume)$")
+
+
 def create_phone_api_router(db_url: str | None = None) -> APIRouter:
     """Create the Postgres-backed `/api/v1/*` router for the Mobile Command Center."""
     router = APIRouter(prefix="/api/v1", tags=["phone-control"])
@@ -137,6 +141,23 @@ def create_phone_api_router(db_url: str | None = None) -> APIRouter:
         backend, store = _deps()
         backend.toggle_factory(actor=_actor(request))
         return backend.get_home_data(store, object_store=object_store_from_env())
+
+    @router.post("/channels/{channel_id}/autopilot")
+    def set_channel_autopilot(
+        request: Request, channel_id: str, body: ChannelAutopilotRequest
+    ) -> dict[str, Any]:
+        backend, store = _deps()
+        try:
+            message = backend.set_channel_autopilot(
+                channel_id, body.action, actor=_actor(request)
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {
+            "status": "handled",
+            "message": message,
+            "data": backend.get_home_data(store, object_store=object_store_from_env()),
+        }
 
     return router
 

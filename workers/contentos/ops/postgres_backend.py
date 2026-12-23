@@ -250,6 +250,40 @@ class PostgresOpsBackend:
                 raise ValueError(f"{channel_name} requires autopilot consent before resuming")
             return f"Resumed {channel_name}"
 
+    def set_channel_autopilot(self, channel_id: str, action: str, *, actor: str) -> str:
+        """Pause or resume a single channel by UUID without disturbing other channels."""
+        if action not in ("pause", "resume"):
+            raise ValueError(f"Unsupported channel action: {action!r}")
+        with self._connect() as conn, conn.transaction():
+            conn.execute("SELECT set_config('contentos.actor', %s, true)", (actor,))
+            if action == "pause":
+                row = conn.execute(
+                    "UPDATE channels SET autopilot = 'paused' WHERE id = %s RETURNING brand_name",
+                    (channel_id,),
+                ).fetchone()
+                if row is None:
+                    raise ValueError(f"Channel not found: {channel_id}")
+                return f"Paused {row['brand_name']}"
+            row = conn.execute(
+                """
+                UPDATE channels
+                   SET autopilot = CASE
+                     WHEN youtube_channel_id IS NOT NULL AND autopilot_consent_at IS NULL THEN 'paused'::autopilot_mode
+                     ELSE 'safe_launch_mode'::autopilot_mode
+                   END
+                 WHERE id = %s
+                RETURNING brand_name, autopilot
+                """,
+                (channel_id,),
+            ).fetchone()
+            if row is None:
+                raise ValueError(f"Channel not found: {channel_id}")
+            if row["autopilot"] == "paused":
+                raise ValueError(
+                    f"{row['brand_name']} requires autopilot consent before resuming"
+                )
+            return f"Resumed {row['brand_name']}"
+
     def toggle_factory(self, *, actor: str) -> str:
         with self._connect() as conn, conn.transaction():
             conn.execute("SELECT set_config('contentos.actor', %s, true)", (actor,))
@@ -490,6 +524,13 @@ class PostgresOpsBackend:
                        v.kind, v.title, v.state, v.hold, v.hold_reason, v.privacy,
                        v.publish_slot_at, v.soak_until, v.duration_s, v.updated_at,
                        v.master_object_key,
+                       (
+                         SELECT a.object_key
+                           FROM packaging_variants pv
+                           JOIN asset_provenance a ON a.id = pv.thumbnail_asset_id
+                          WHERE pv.video_id = v.id AND pv.is_selected
+                          LIMIT 1
+                       ) AS thumb_object_key,
                        COALESCE((
                          SELECT SUM(COALESCE(tl.actual_usd, tl.reserved_usd))
                            FROM token_ledger tl
@@ -543,10 +584,15 @@ class PostgresOpsBackend:
                     )
                 else:
                     preview_url = raw_key if raw_key.startswith("/") else None
-                # Only the demo clips have posters; a real video must not wear one of theirs.
+                # Only the demo clips use /demo posters; real videos use their signed object-store thumbnail.
                 poster_url = None
+                thumb_key = str(r["thumb_object_key"]).strip() if r["thumb_object_key"] else ""
                 if raw_key.startswith("/demo/"):
                     poster_url = f"/demo/{'solar-sail' if 'solar-sail' in raw_key else 'lighthouse'}-poster.png"
+                elif thumb_key and object_store is not None and object_store.exists(thumb_key):
+                    poster_url = object_store.signed_get_url(
+                        thumb_key, ttl_seconds=signed_url_ttl_seconds
+                    )
 
                 todays_videos.append(
                     {
@@ -634,9 +680,20 @@ class PostgresOpsBackend:
                     }
                 )
 
+            channel_list_rows = conn.execute(
+                """
+                SELECT id::text AS channel_id, brand_name, track::text AS track,
+                       autopilot::text AS autopilot,
+                       (youtube_channel_id IS NOT NULL AND autopilot_consent_at IS NULL) AS needs_consent
+                  FROM channels
+                 ORDER BY created_at DESC
+                """
+            ).fetchall()
+
             return {
                 "mode": "live",
                 "generated_at": now.isoformat(),
+                "channels": [dict(c) for c in channel_list_rows],
                 "heartbeat": {
                     "status": hb_status,
                     "updated_at": now.isoformat(),

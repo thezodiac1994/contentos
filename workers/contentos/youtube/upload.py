@@ -433,7 +433,7 @@ class Uploader:
                             "AND input_hash = %s AND status = 'succeeded'", key).fetchone():
             return
         ctx.conn.execute("SELECT assert_provenance(%s)", (ctx.video["id"],))
-        path = checked_file(object_file(self.settings, asset["object_key"]), asset["sha256"], "thumbnail")
+        path = checked_file(stored_file(self.settings, asset["object_key"]), asset["sha256"], "thumbnail")
         data = path.read_bytes()
         kind = ("image/png" if data.startswith(b"\x89PNG") else
                 "image/jpeg" if data.startswith(b"\xff\xd8\xff") else None)

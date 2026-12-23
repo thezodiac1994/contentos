@@ -67,6 +67,8 @@ services:
       CONTENTOS_SESSION_TTL_HOURS: ${CONTENTOS_SESSION_TTL_HOURS:-168}
       CONTENTOS_SIGNING_SECRET: ${CONTENTOS_SIGNING_SECRET:?set CONTENTOS_SIGNING_SECRET}
       CONTENTOS_CLI_TOKEN: ${CONTENTOS_CLI_TOKEN:-}
+      # Only trust X-Real-Client-IP when it arrives from Caddy on the private Docker network.
+      CONTENTOS_TRUSTED_PROXIES: ${CONTENTOS_TRUSTED_PROXIES:-172.16.0.0/12,10.0.0.0/8,192.168.0.0/16,127.0.0.1/32,::1/128}
     volumes:
       - objectdata:/data/objects
       - ../gold:/app/gold

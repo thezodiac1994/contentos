@@ -210,3 +210,55 @@ def test_intake_cli_structural_confirmation_and_queue(temp_db, tmp_path: Path, c
     vid_out = json.loads(capsys.readouterr().out)
     assert vid_out["state"] == "queued"
     assert vid_out["kind"] == "trending_short"
+
+
+def test_single_channel_resume_and_pause_without_affecting_other_channels(temp_db):
+    client = TestClient(app)
+    headers = {"Authorization": "Bearer intake-cli-secret"}
+
+    bible2 = json.loads(json.dumps(SAMPLE_BIBLE))
+    bible2["show"]["id"] = "polar-drift"
+    bible2["show"]["name"] = "Polar Drift"
+
+    ch_ids = []
+    for bible in (SAMPLE_BIBLE, bible2):
+        prep = client.post(
+            "/api/v1/intake/channels/prepare",
+            headers=headers,
+            json={"show_bible": bible, "track": "niche"},
+        )
+        assert prep.status_code == 200
+        created = client.post(
+            "/api/v1/intake/channels",
+            headers=headers,
+            json={
+                "show_bible": bible,
+                "track": "niche",
+                "confirmed": True,
+                "confirmation_token": prep.json()["confirmation_token"],
+            },
+        )
+        assert created.status_code == 200
+        ch_ids.append(created.json()["channel"]["channel_id"])
+
+    # Resume ONLY channel 1; channel 2 stays paused
+    res = client.post(
+        f"/api/v1/channels/{ch_ids[0]}/autopilot",
+        headers=headers,
+        json={"action": "resume"},
+    )
+    assert res.status_code == 200, res.text
+    channels_by_id = {c["channel_id"]: c for c in res.json()["data"]["channels"]}
+    assert channels_by_id[ch_ids[0]]["autopilot"] == "safe_launch_mode"
+    assert channels_by_id[ch_ids[1]]["autopilot"] == "paused"
+
+    # Pause channel 1 back again
+    paused = client.post(
+        f"/api/v1/channels/{ch_ids[0]}/autopilot",
+        headers=headers,
+        json={"action": "pause"},
+    )
+    assert paused.status_code == 200
+    channels_by_id2 = {c["channel_id"]: c for c in paused.json()["data"]["channels"]}
+    assert channels_by_id2[ch_ids[0]]["autopilot"] == "paused"
+

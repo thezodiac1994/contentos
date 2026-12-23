@@ -16,9 +16,11 @@ from contentos.signing import usable
 from contentos_api.auth_routes import create_auth_router
 from contentos_api.intake_routes import create_intake_router
 from contentos_api.phone_routes import create_phone_api_router, mount_telegram_from_env
+from contentos_api.rate_limit import AuthRateLimiter
 
 LOOPBACK = {"127.0.0.1", "::1", "localhost"}
 COOKIE = "label_token"
+auth_rate_limiter = AuthRateLimiter()
 
 # Public WebAuthn handshake endpoints (they establish or clear a passkey session).
 PUBLIC_API_PATHS = frozenset(
@@ -67,6 +69,13 @@ async def guard(request: Request, call_next):
     if path == "/webhooks/telegram" or path.startswith("/webhooks/telegram/"):
         return await call_next(request)
     if path.startswith("/api/v1/"):
+        allowed, retry_after = auth_rate_limiter.check(request)
+        if not allowed:
+            return JSONResponse(
+                {"detail": "Too many authentication attempts; try again shortly"},
+                status_code=429,
+                headers={"Retry-After": str(retry_after)},
+            )
         if request.method in ("POST", "PUT", "PATCH", "DELETE") and _cross_site(request):
             return JSONResponse({"detail": "cross-site request refused"}, 403)
         if path in PUBLIC_API_PATHS:

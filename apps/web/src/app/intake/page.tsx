@@ -149,8 +149,8 @@ export default function IntakePage() {
   // Add topic state
   const [topicChannelId, setTopicChannelId] = React.useState("");
   const [headline, setHeadline] = React.useState("");
-  const [sources, setSources] = React.useState<Array<{ title: string; url: string }>>([
-    { title: "", url: "" },
+  const [sources, setSources] = React.useState<Array<{ title: string; url: string; excerpt: string }>>([
+    { title: "", url: "", excerpt: "" },
   ]);
 
   // Add channel (structural) state
@@ -205,6 +205,34 @@ export default function IntakePage() {
     }
   }, [channelTopics, queueTopicId]);
 
+  const selectedQueueTopic = React.useMemo(
+    () => channelTopics.find((t) => t.topic_id === queueTopicId) ?? null,
+    [channelTopics, queueTopicId],
+  );
+
+  async function handleToggleChannel(channelId: string, currentAutopilot: string) {
+    const action = currentAutopilot === "paused" ? "resume" : "pause";
+    setBusy(`ch:${channelId}`);
+    setError(null);
+    setMessage(null);
+    try {
+      const resp = await fetch(`/api/v1/channels/${encodeURIComponent(channelId)}/autopilot`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+      const body = await resp.json();
+      if (!resp.ok) throw new Error(body.detail ?? "Could not update channel");
+      setMessage(body.message);
+      await loadOverview();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not update channel");
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function handleQueueVideo(e: React.FormEvent) {
     e.preventDefault();
     if (!queueChannelId || !queueTopicId) return;
@@ -243,7 +271,11 @@ export default function IntakePage() {
     e.preventDefault();
     if (!topicChannelId || !headline.trim()) return;
     const cleanedSources = sources
-      .map((s) => ({ url: s.url.trim(), title: s.title.trim() }))
+      .map((s) => ({
+        url: s.url.trim(),
+        title: s.title.trim(),
+        excerpt: s.excerpt.trim(),
+      }))
       .filter((s) => s.url.length > 0);
     if (cleanedSources.length === 0) {
       setError("Add at least one https:// source link.");
@@ -269,8 +301,12 @@ export default function IntakePage() {
       setQueueChannelId(topicChannelId);
       setQueueTopicId(body.topic.topic_id);
       setHeadline("");
-      setSources([{ title: "", url: "" }]);
-      setMessage(`Topic added: ${body.topic.headline}`);
+      setSources([{ title: "", url: "", excerpt: "" }]);
+      setMessage(
+        cleanedSources.length < 5
+          ? `Topic added (${cleanedSources.length}/5 sources — the pipeline will hold videos until 5 sources are attached): ${body.topic.headline}`
+          : `Topic added: ${body.topic.headline}`,
+      );
       setTab("queue");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not add topic");
@@ -487,6 +523,19 @@ export default function IntakePage() {
                   </select>
                 </label>
 
+                {selectedQueueTopic && selectedQueueTopic.sources.length < 5 && (
+                  <div
+                    role="alert"
+                    className="rounded-lg border border-amber-500/40 bg-amber-950/30 px-3 py-2.5 text-xs text-amber-200"
+                  >
+                    <strong>
+                      Only {selectedQueueTopic.sources.length} of 5 required sources attached.
+                    </strong>{" "}
+                    The pipeline requires at least 5 primary sources with excerpts and will hold
+                    this video if queued as-is.
+                  </div>
+                )}
+
                 <div className="space-y-1.5">
                   <span className="block text-xs font-medium text-zinc-300">Format</span>
                   <div className="grid grid-cols-2 gap-2">
@@ -583,16 +632,27 @@ export default function IntakePage() {
 
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-medium text-zinc-300">Source links</span>
+                    <span className="text-xs font-medium text-zinc-300">
+                      Source links ({sources.filter((s) => s.url.trim().length > 0).length}/5
+                      recommended)
+                    </span>
                     <button
                       type="button"
-                      onClick={() => setSources((prev) => [...prev, { title: "", url: "" }])}
+                      onClick={() =>
+                        setSources((prev) => [...prev, { title: "", url: "", excerpt: "" }])
+                      }
                       className="inline-flex min-h-9 items-center gap-1 rounded-lg px-2 text-xs font-medium text-sky-300 hover:bg-zinc-900"
                     >
                       <Plus className="h-3.5 w-3.5" />
                       Add link
                     </button>
                   </div>
+                  {sources.filter((s) => s.url.trim().length > 0).length < 5 && (
+                    <p className="rounded-lg border border-amber-500/30 bg-amber-950/20 px-2.5 py-2 text-[11px] text-amber-200">
+                      The pipeline requires at least 5 sources with excerpts to verify facts and
+                      figures; topics with fewer than 5 sources will be held before scripting.
+                    </p>
+                  )}
                   {sources.map((src, idx) => (
                     <div
                       key={idx}
@@ -638,6 +698,19 @@ export default function IntakePage() {
                         }
                         placeholder="Source title (optional)"
                         className="min-h-10 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 text-xs text-zinc-200 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none"
+                      />
+                      <textarea
+                        rows={2}
+                        value={src.excerpt}
+                        onChange={(e) =>
+                          setSources((prev) =>
+                            prev.map((item, i) =>
+                              i === idx ? { ...item, excerpt: e.target.value } : item,
+                            ),
+                          )
+                        }
+                        placeholder="Source excerpt / key quote (used to verify figures in scripts & diagrams)"
+                        className="w-full rounded-lg border border-zinc-800 bg-zinc-950 p-2.5 text-xs text-zinc-200 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none"
                       />
                     </div>
                   ))}
@@ -718,6 +791,51 @@ export default function IntakePage() {
                 </Button>
               </CardFooter>
             </form>
+          </Card>
+        )}
+
+        {/* Channels autopilot control */}
+        {overview.channels.length > 0 && (
+          <Card>
+            <CardHeader>
+              <div className="flex items-center justify-between">
+                <CardTitle className="text-sm">Channels ({overview.channels.length})</CardTitle>
+                <Badge variant="neutral">Per-channel control</Badge>
+              </div>
+              <CardDescription>
+                New channels start paused. Resume one channel here without toggling others.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {overview.channels.map((ch) => {
+                const paused = ch.autopilot === "paused";
+                return (
+                  <div
+                    key={ch.channel_id}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-900/50 px-3 py-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate text-xs font-medium text-zinc-100">
+                        {ch.brand_name}
+                      </div>
+                      <div className="text-[11px] text-zinc-400">
+                        {ch.track} · {paused ? "paused" : ch.autopilot.replace(/_/g, " ")}
+                      </div>
+                    </div>
+                    <Button
+                      type="button"
+                      variant={paused ? "primary" : "secondary"}
+                      size="sm"
+                      disabled={busy === `ch:${ch.channel_id}`}
+                      onClick={() => handleToggleChannel(ch.channel_id, ch.autopilot)}
+                      className="shrink-0 min-h-[36px] px-3"
+                    >
+                      {paused ? "Resume" : "Pause"}
+                    </Button>
+                  </div>
+                );
+              })}
+            </CardContent>
           </Card>
         )}
 

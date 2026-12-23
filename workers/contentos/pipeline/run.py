@@ -110,9 +110,10 @@ def handlers_from_env() -> dict:
         from contentos.youtube import Settings, Uploader
 
         uploader = Uploader(Settings.from_env())
+    store = object_store_from_env()
     production = Production(tts, aligner, youtube=uploader.settings.endpoints if uploader else None,
-                            store=object_store_from_env())
-    handlers = {**Pipeline().handlers(), **production.handlers()}
+                            store=store)
+    handlers = {**Pipeline(store=store).handlers(), **production.handlers()}
     if uploader:
         handlers |= uploader.handlers()
     else:

@@ -229,3 +229,112 @@ def test_home_screen_returns_short_lived_signed_video_links(tmp_path: Path, monk
                 (db_name,),
             )
             conn.execute(f'DROP DATABASE IF EXISTS "{db_name}"')
+
+
+def test_thumbnails_stored_through_object_store_and_signed_on_home_screen(tmp_path: Path, monkeypatch):
+    import hashlib
+    from contentos.pipeline import thumbnails
+
+    palette = {
+        "background": "#0B1020",
+        "surface": "#141B33",
+        "text": "#F4F6FB",
+        "muted": "#9AA5C4",
+        "accent": "#38BDF8",
+        "accent_alt": "#F59E0B",
+    }
+
+    # 1. Works through S3ObjectStore against the local S3-compatible server
+    with _LocalS3Server() as s3:
+        s3_store = S3ObjectStore(
+            endpoint_url=s3.url,
+            bucket="contentos-media",
+            access_key_id="test-r2-key",
+            secret_access_key="test-r2-secret",
+            region_name="auto",
+        )
+        key, sha = thumbnails.render_to_store(s3_store, "SOLAR SAIL", palette, 1)
+        assert key == f"thumbnails/{sha}.png"
+        assert s3_store.exists(key)
+        cached = s3_store.local_path(key, tmp_path / "cache")
+        assert cached.is_file()
+        assert hashlib.sha256(cached.read_bytes()).hexdigest() == sha
+
+    # 2. Works through LocalObjectStore and surfaces as signed poster_url on home screen
+    db_name = f"contentos_thumb_{uuid.uuid4().hex[:10]}"
+    admin_url = "postgresql:///postgres"
+    with psycopg.connect(admin_url, autocommit=True) as conn:
+        conn.execute(f'CREATE DATABASE "{db_name}"')
+    url = f"postgresql:///{db_name}"
+    monkeypatch.setenv("DATABASE_URL", url)
+    monkeypatch.setenv("CONTENTOS_OBJECT_DIR", str(tmp_path / "local"))
+    monkeypatch.setenv("CONTENTOS_SIGNING_SECRET", "thumb-signing-secret-12345")
+    db.migrate(url)
+
+    try:
+        local_store = LocalObjectStore(tmp_path / "local", signing_secret="thumb-signing-secret-12345")
+        thumb_key, thumb_sha = thumbnails.render_to_store(local_store, "SOLAR SAIL", palette, 1)
+        master_key = local_store.put_bytes("masters/ep1.mp4", b"mp4-bytes", content_type="video/mp4")
+
+        with db.connect(url) as conn, conn.transaction():
+            ch = conn.execute(
+                "INSERT INTO channels (brand_name, track) VALUES ('Thumb Lab', 'niche') RETURNING id"
+            ).fetchone()
+            ser = conn.execute(
+                "INSERT INTO series (channel_id, name, premise) VALUES (%s, 'Main', 'Space') RETURNING id",
+                (ch["id"],),
+            ).fetchone()
+            sb = conn.execute(
+                "INSERT INTO show_bibles (channel_id) VALUES (%s) RETURNING id", (ch["id"],)
+            ).fetchone()
+            minimal_bible = (
+                '{"voice_id":"v","target_wpm":150,"palette":{},"typography":{},'
+                '"motifs":{},"persona":{},"music_stems":[],"visual_template":{}}'
+            )
+            vb = conn.execute(
+                "INSERT INTO show_bible_versions (show_bible_id, version, bible, created_by) VALUES (%s, 1, %s::jsonb, 'test') RETURNING id",
+                (sb["id"], minimal_bible),
+            ).fetchone()
+            conn.execute(
+                "UPDATE show_bibles SET active_version_id = %s WHERE id = %s",
+                (vb["id"], sb["id"]),
+            )
+            asset = conn.execute(
+                """
+                INSERT INTO asset_provenance (source_type, title, object_key, sha256, attribution_text, generator_ref, status, verified_by, verified_at)
+                VALUES ('code_rendered', 'Thumb', %s, %s, 'Rendered by ContentOS', %s, 'verified', 'test', now())
+                RETURNING id
+                """,
+                (thumb_key, thumb_sha, thumbnails.GENERATOR_REF),
+            ).fetchone()
+            vid = conn.execute(
+                """
+                INSERT INTO videos (idempotency_key, channel_id, series_id, show_bible_version_id, kind, title, master_object_key)
+                VALUES ('vid-thumb-1', %s, %s, %s, 'long_form', 'Thumb Test', %s)
+                RETURNING id
+                """,
+                (ch["id"], ser["id"], vb["id"], master_key),
+            ).fetchone()
+            conn.execute(
+                """
+                INSERT INTO packaging_variants (video_id, revision, variant_no, concept, title, thumbnail_text, thumbnail_asset_id, width, height, is_selected)
+                VALUES (%s, 1, 1, 'angle', 'Thumb Test', 'SOLAR SAIL', %s, 1280, 720, true)
+                """,
+                (vid["id"], asset["id"]),
+            )
+
+        home = PostgresOpsBackend(url).get_home_data(PostgresOpsStore(url), object_store=local_store)
+        poster_url = home["todays_videos"][0]["poster_url"]
+        assert poster_url is not None
+        assert poster_url.startswith("/api/v1/media/signed?")
+        resp = TestClient(app).get(poster_url)
+        assert resp.status_code == 200
+        assert resp.content.startswith(b"\x89PNG")
+    finally:
+        with psycopg.connect(admin_url, autocommit=True) as conn:
+            conn.execute(
+                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = %s",
+                (db_name,),
+            )
+            conn.execute(f'DROP DATABASE IF EXISTS "{db_name}"')
+

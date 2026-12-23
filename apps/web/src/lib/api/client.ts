@@ -193,6 +193,33 @@ export class ContentOSApiClient {
     }
     return (await resp.json()) as HomeCommandCenterData;
   }
+
+  async setChannelAutopilot(
+    channelId: string,
+    action: "pause" | "resume",
+  ): Promise<ActionResponse> {
+    if (this.mode === "demo") {
+      return {
+        status: "handled",
+        message: action === "pause" ? "Paused channel (demo)" : "Resumed channel (demo)",
+        data: this.cloneDemo(),
+      };
+    }
+    const resp = await fetch(
+      this.apiUrl(`/api/v1/channels/${encodeURIComponent(channelId)}/autopilot`),
+      {
+        method: "POST",
+        credentials: "include",
+        headers: this.buildHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ action }),
+      },
+    );
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      throw new Error(body.detail ?? `Channel update failed (${resp.status})`);
+    }
+    return body as ActionResponse;
+  }
 }
 
 export const contentosApi = new ContentOSApiClient();

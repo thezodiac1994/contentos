@@ -15,6 +15,7 @@ from contentos.pipeline import diagrams, gazetteer, manifest, thumbnails
 from contentos.pipeline.critique import MAX_LOOP, Verdict, decide, draft_position, position_of, record, revision_of
 from contentos.pipeline.machine import Advance, BrandSafetyBlock, Context, QualityFloor
 from contentos.quality import gold, lint, originality, text, thumbnail, visual
+from contentos.storage import LocalObjectStore, ObjectStore
 from contentos.quality.checks import NATURALNESS_PERCENTILE, PASS_MARKS
 from contentos.quality.judge import GripReport, PackagingReport, Score, UniquenessReport
 
@@ -148,9 +149,15 @@ class Pipeline:
     """The handlers plus the things tests replace: the embedder, and where files go."""
 
     def __init__(self, embed: originality.Embedder = originality.minilm, gold_root: Path | None = None,
-                 target_minutes: float = TARGET_MINUTES, places: gazetteer.Gazetteer | None = None):
+                 target_minutes: float = TARGET_MINUTES, places: gazetteer.Gazetteer | None = None,
+                 store: ObjectStore | None = None):
         self.embed, self.gold_root, self.target_minutes = embed, gold_root, target_minutes
         self._places = places
+        self._store = store
+
+    @property
+    def store(self) -> ObjectStore:
+        return self._store or LocalObjectStore(thumbnails.object_dir())
 
     @property
     def places(self) -> gazetteer.Gazetteer:
@@ -174,13 +181,15 @@ class Pipeline:
                                   output=Concepts, video_id=video_id, topic_id=ctx.video["topic_id"]).concepts
         size = thumbnails.PORTRAIT if short else thumbnails.LANDSCAPE
         for number, c in enumerate(concepts, 1):
-            path, sha = thumbnails.render(c.thumbnail_text, bible["palette"], number, size)
+            object_key, sha = thumbnails.render_to_store(
+                self.store, c.thumbnail_text, bible["palette"], number, size
+            )
             with ctx.conn.transaction():
                 ctx.conn.execute(
                     "INSERT INTO asset_provenance (source_type, title, object_key, sha256, attribution_text, "
                     "generator_ref, status, verified_by, verified_at) VALUES ('code_rendered',%s,%s,%s,"
                     "'Rendered by ContentOS',%s,'verified','thumbnail renderer',now()) ON CONFLICT (sha256) DO NOTHING",
-                    (f"Thumbnail: {c.thumbnail_text}", f"thumbnails/{path.name}", sha, thumbnails.GENERATOR_REF))
+                    (f"Thumbnail: {c.thumbnail_text}", object_key, sha, thumbnails.GENERATOR_REF))
                 ctx.conn.execute(
                     "INSERT INTO packaging_variants (video_id, revision, variant_no, concept, title, thumbnail_text, "
                     "thumbnail_asset_id, width, height) SELECT %s,%s,%s,%s,%s,%s,id,%s,%s FROM asset_provenance "
@@ -196,7 +205,7 @@ class Pipeline:
             "WHERE p.video_id = %s AND p.revision = (SELECT max(revision) FROM packaging_variants WHERE video_id = %s) "
             "ORDER BY p.variant_no", (video_id, video_id)).fetchall()
         revision, position = rows[0]["revision"], position_of(rows[0]["revision"])
-        files = [thumbnails.object_dir() / r["object_key"] for r in rows]
+        files = [self.store.local_path(r["object_key"], thumbnails.object_dir() / "cache") for r in rows]
 
         found = [{**hit, "variant": r["variant_no"]} for r in rows
                  for surface, words in (("title", r["title"]), ("thumbnail", r["thumbnail_text"]))

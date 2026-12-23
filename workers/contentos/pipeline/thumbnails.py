@@ -89,3 +89,15 @@ def render(text: str, palette: dict, variant_no: int, size: tuple[int, int] = LA
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(buffer.getvalue())
     return path, sha
+
+
+def render_to_store(
+    store, text: str, palette: dict, variant_no: int, size: tuple[int, int] = LANDSCAPE
+) -> tuple[str, str]:
+    """Render PNG bytes and persist through ObjectStore; return (object_key, sha256)."""
+    buffer = io.BytesIO()
+    draw(text, palette, variant_no, size).save(buffer, "PNG")
+    data = buffer.getvalue()
+    sha = hashlib.sha256(data).hexdigest()
+    key = store.put_bytes(f"thumbnails/{sha}.png", data, content_type="image/png")
+    return key, sha

@@ -228,6 +228,20 @@ export function CommandCenter({
     }
   };
 
+  const handleToggleChannel = async (channelId: string, currentAutopilot: string) => {
+    const nextAction = currentAutopilot === "paused" ? "resume" : "pause";
+    setBusyId(`ch:${channelId}`);
+    try {
+      const res = await contentosApi.setChannelAutopilot(channelId, nextAction);
+      setData(res.data);
+      showToast(res.message);
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : "Channel update failed");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const handleResetDemo = () => {
     const fresh = contentosApi.resetDemo();
     setData(fresh);
@@ -682,6 +696,65 @@ export function CommandCenter({
                 })}
               </CardContent>
             </Card>
+
+            {data.channels && data.channels.length > 0 && (
+              <Card>
+                <CardHeader>
+                  <div className="flex items-center justify-between gap-2">
+                    <CardTitle className="flex items-center gap-2 text-base">
+                      <Tv className="h-4 w-4 text-zinc-400" />
+                      Channels
+                    </CardTitle>
+                    <Link
+                      href="/intake"
+                      className="text-xs font-medium text-sky-400 hover:text-sky-300"
+                    >
+                      Intake &rarr;
+                    </Link>
+                  </div>
+                  <CardDescription>
+                    Pause or resume an individual channel without changing the rest of the factory.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-2.5">
+                  {data.channels.map((ch) => {
+                    const paused = ch.autopilot === "paused";
+                    return (
+                      <div
+                        key={ch.channel_id}
+                        className="flex items-center justify-between gap-3 rounded-xl border border-zinc-800/80 bg-zinc-900/50 p-3"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <p className="truncate text-sm font-medium text-zinc-100">
+                              {ch.brand_name}
+                            </p>
+                            <Badge variant={paused ? "warning" : "success"}>
+                              {paused ? "Paused" : ch.autopilot.replace(/_/g, " ")}
+                            </Badge>
+                          </div>
+                          {ch.needs_consent && paused && (
+                            <p className="mt-0.5 text-[11px] text-amber-300">
+                              Needs YouTube autopilot consent before resuming.
+                            </p>
+                          )}
+                        </div>
+                        <Button
+                          variant={paused ? "primary" : "outline"}
+                          size="sm"
+                          disabled={busyId === `ch:${ch.channel_id}` || (paused && ch.needs_consent)}
+                          onClick={() => handleToggleChannel(ch.channel_id, ch.autopilot)}
+                          className="shrink-0 min-h-[36px] px-3"
+                        >
+                          {paused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
+                          {paused ? "Resume" : "Pause"}
+                        </Button>
+                      </div>
+                    );
+                  })}
+                </CardContent>
+              </Card>
+            )}
           </div>
         </div>
       </main>
