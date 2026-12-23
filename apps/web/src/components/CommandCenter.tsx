@@ -59,7 +59,7 @@ const EVIDENCE_LABELS: Record<EvidenceLevel, string> = {
   human_attested: "Studio attested",
 };
 
-function formatPacificTime(iso: string | null): string {
+function formatPacificTime(iso: string | null | undefined): string {
   if (!iso) return "Unscheduled";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
@@ -72,7 +72,8 @@ function formatPacificTime(iso: string | null): string {
   }).format(d)} PT`;
 }
 
-function formatDuration(seconds: number): string {
+function formatDuration(seconds: number | null | undefined): string {
+  if (!seconds || seconds <= 0) return "--:--";
   const m = Math.floor(seconds / 60);
   const s = seconds % 60;
   return `${m}:${String(s).padStart(2, "0")}`;
@@ -106,34 +107,45 @@ const NAV_ITEMS = [
   { id: "more", label: "More", icon: MoreHorizontal, active: false },
 ] as const;
 
-export function CommandCenter() {
-  const [data, setData] = React.useState<HomeCommandCenterData | null>(() =>
-    contentosApi.mode === "demo" ? createInitialDemoData() : null,
-  );
+export function CommandCenter({
+  initialData,
+}: {
+  initialData?: HomeCommandCenterData | null;
+}) {
+  const [data, setData] = React.useState<HomeCommandCenterData | null>(() => {
+    if (initialData) return initialData;
+    return contentosApi.mode === "demo" ? createInitialDemoData() : null;
+  });
+  const [error, setError] = React.useState<string | null>(null);
   const [busyId, setBusyId] = React.useState<string | null>(null);
   const [toast, setToast] = React.useState<string | null>(null);
   const [pendingKill, setPendingKill] = React.useState<PendingKill | null>(null);
   const [expandedVideoId, setExpandedVideoId] = React.useState<string | null>(() => {
-    if (contentosApi.mode !== "demo") return null;
-    const initial = createInitialDemoData();
-    return initial.todaysVideos.find((v) => v.previewUrl)?.video_id ?? null;
+    const seed = initialData ?? (contentosApi.mode === "demo" ? createInitialDemoData() : null);
+    return seed?.todays_videos.find((v) => v.preview_url)?.video_id ?? null;
   });
 
   React.useEffect(() => {
-    if (contentosApi.mode === "demo") return;
+    if (initialData || contentosApi.mode === "demo") return;
     let mounted = true;
-    contentosApi.getHome().then((res) => {
-      if (!mounted) return;
-      setData(res);
-      const firstPlayable = res.todaysVideos.find((v) => v.previewUrl);
-      if (firstPlayable) {
-        setExpandedVideoId(firstPlayable.video_id);
-      }
-    });
+    contentosApi
+      .getHome()
+      .then((res) => {
+        if (!mounted) return;
+        setData(res);
+        const firstPlayable = res.todays_videos.find((v) => v.preview_url);
+        if (firstPlayable) {
+          setExpandedVideoId(firstPlayable.video_id);
+        }
+      })
+      .catch((err: unknown) => {
+        if (!mounted) return;
+        setError(err instanceof Error ? err.message : "Failed to load Command Center");
+      });
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [initialData]);
 
   const showToast = React.useCallback((message: string) => {
     setToast(message);
@@ -161,6 +173,8 @@ export function CommandCenter() {
       const res = await contentosApi.applyBreakerAction(breaker.id, action, token);
       setData(res.data);
       showToast(res.message);
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : "Action failed");
     } finally {
       setBusyId(null);
     }
@@ -178,6 +192,8 @@ export function CommandCenter() {
       setData(res.data);
       showToast(res.message);
       setPendingKill(null);
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : "Kill failed");
     } finally {
       setBusyId(null);
     }
@@ -189,6 +205,8 @@ export function CommandCenter() {
       const res = await contentosApi.undoRsiMutation(mutationId);
       setData(res.data);
       showToast(res.message);
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : "Undo failed");
     } finally {
       setBusyId(null);
     }
@@ -202,6 +220,8 @@ export function CommandCenter() {
       showToast(
         next.heartbeat.status === "running" ? "Factory resumed." : "Factory paused.",
       );
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : "Toggle failed");
     } finally {
       setBusyId(null);
     }
@@ -212,6 +232,14 @@ export function CommandCenter() {
     setData(fresh);
     showToast("Demo data reset.");
   };
+
+  if (error) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-zinc-950 p-4 text-sm text-rose-300">
+        {error}
+      </div>
+    );
+  }
 
   if (!data) {
     return (
@@ -224,6 +252,7 @@ export function CommandCenter() {
   const openBreakers = data.breakers.filter((b) => b.status === "open");
   const resolvedBreakers = data.breakers.filter((b) => b.status !== "open");
   const isRunning = data.heartbeat.status === "running";
+  const isFrozen = data.heartbeat.status === "frozen";
 
   return (
     <div className="min-h-screen bg-zinc-950 pb-24 lg:pb-10">
@@ -239,13 +268,13 @@ export function CommandCenter() {
                 <h1 className="truncate text-base font-semibold tracking-tight text-zinc-100">
                   ContentOS
                 </h1>
-                <Badge variant={isRunning ? "success" : "warning"}>
+                <Badge variant={isFrozen ? "danger" : isRunning ? "success" : "warning"}>
                   <span
                     className={`h-1.5 w-1.5 rounded-full ${
-                      isRunning ? "bg-emerald-400" : "bg-amber-400"
+                      isFrozen ? "bg-rose-400" : isRunning ? "bg-emerald-400" : "bg-amber-400"
                     }`}
                   />
-                  {isRunning ? "Running" : "Paused"}
+                  {isFrozen ? "Frozen" : isRunning ? "Running" : "Paused"}
                 </Badge>
               </div>
               <p className="truncate text-[11px] text-zinc-400">Mobile Command Center</p>
@@ -282,8 +311,13 @@ export function CommandCenter() {
             })}
           </nav>
 
-          {/* Passkey auth seam indicator */}
+          {/* Passkey auth seam / Live DB indicator */}
           <div className="flex items-center gap-2 shrink-0">
+            {data.mode === "live" && (
+              <Badge variant="success" className="uppercase tracking-wider text-[10px]">
+                Live DB
+              </Badge>
+            )}
             <span
               className="hidden sm:inline-flex items-center gap-1 rounded-full border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-[11px] text-zinc-400"
               title="WebAuthn passkey login plugs in here via apps/api"
@@ -294,7 +328,7 @@ export function CommandCenter() {
           </div>
         </div>
 
-        {/* Clearly labelled Demo Data mode bar */}
+        {/* Clearly labelled Demo Data mode bar (hidden in Live DB mode) */}
         {data.mode === "demo" && (
           <div className="border-t border-amber-500/25 bg-amber-950/40">
             <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-1.5 text-xs text-amber-200">
@@ -303,7 +337,7 @@ export function CommandCenter() {
                   Demo Data
                 </Badge>
                 <span className="truncate text-amber-200/90">
-                  Simulated local state while backend API is wired. Actions work in-memory.
+                  Simulated local state while backend API is disconnected.
                 </span>
               </div>
               <button
@@ -375,7 +409,7 @@ export function CommandCenter() {
                 openBreakers.map((breaker) => {
                   const allowed = allowedButtonsForBreaker(
                     breaker.breaker,
-                    breaker.isStrikeFreeze,
+                    Boolean(breaker.is_strike_freeze),
                   );
                   const visibleActions = breaker.actions.filter((a) =>
                     allowed.includes(a.action),
@@ -440,7 +474,7 @@ export function CommandCenter() {
                       <div className="min-w-0">
                         <p className="truncate font-medium text-zinc-300">{breaker.title}</p>
                         <p className="truncate text-zinc-500">
-                          {breaker.channel_name} · {breaker.actionedResult ?? "Handled"}
+                          {breaker.channel_name} · {breaker.actioned_result ?? "Handled"}
                         </p>
                       </div>
                       <Badge variant="success" className="shrink-0">
@@ -462,12 +496,12 @@ export function CommandCenter() {
                   </h2>
                 </div>
                 <span className="text-xs text-zinc-400">
-                  {data.todaysVideos.length} in flight
+                  {data.todays_videos.length} in flight
                 </span>
               </div>
 
               <div className="flex flex-col gap-3">
-                {data.todaysVideos.map((video) => (
+                {data.todays_videos.map((video) => (
                   <VideoCard
                     key={video.video_id}
                     video={video}
@@ -510,15 +544,15 @@ export function CommandCenter() {
                   <div className="flex items-baseline justify-between text-xs">
                     <span className="text-zinc-400">Today</span>
                     <span className="font-mono font-semibold text-zinc-100">
-                      ${data.spend.daySpentUsd.toFixed(2)}{" "}
+                      ${data.spend.day_spent_usd.toFixed(2)}{" "}
                       <span className="font-normal text-zinc-500">
-                        / ${data.spend.dayCapUsd.toFixed(2)}
+                        / ${data.spend.day_cap_usd.toFixed(2)}
                       </span>
                     </span>
                   </div>
                   <ProgressBar
-                    value={data.spend.daySpentUsd}
-                    max={data.spend.dayCapUsd}
+                    value={data.spend.day_spent_usd}
+                    max={data.spend.day_cap_usd}
                     label="Daily spend"
                   />
                 </div>
@@ -527,15 +561,15 @@ export function CommandCenter() {
                   <div className="flex items-baseline justify-between text-xs">
                     <span className="text-zinc-400">This month</span>
                     <span className="font-mono font-semibold text-zinc-100">
-                      ${data.spend.monthSpentUsd.toFixed(2)}{" "}
+                      ${data.spend.month_spent_usd.toFixed(2)}{" "}
                       <span className="font-normal text-zinc-500">
-                        / ${data.spend.monthCapUsd.toFixed(2)}
+                        / ${data.spend.month_cap_usd.toFixed(2)}
                       </span>
                     </span>
                   </div>
                   <ProgressBar
-                    value={data.spend.monthSpentUsd}
-                    max={data.spend.monthCapUsd}
+                    value={data.spend.month_spent_usd}
+                    max={data.spend.month_cap_usd}
                     label="Monthly spend"
                   />
                 </div>
@@ -545,14 +579,14 @@ export function CommandCenter() {
                     Top 3 costliest videos
                   </p>
                   <ul className="flex flex-col gap-2">
-                    {data.spend.costliestVideos.slice(0, 3).map((item) => (
+                    {data.spend.costliest_videos.slice(0, 3).map((item) => (
                       <li
-                        key={item.videoId}
+                        key={item.video_id}
                         className="flex items-center justify-between gap-2 text-xs"
                       >
                         <span className="truncate text-zinc-300">{item.title}</span>
                         <span className="shrink-0 font-mono text-zinc-200">
-                          ${item.costUsd.toFixed(2)}
+                          ${item.cost_usd.toFixed(2)}
                         </span>
                       </li>
                     ))}
@@ -576,7 +610,7 @@ export function CommandCenter() {
                 </CardDescription>
               </CardHeader>
               <CardContent className="flex flex-col gap-3">
-                {data.rsiMutations.map((mut) => {
+                {data.rsi_mutations.map((mut) => {
                   const rolledBack = mut.status === "rolled_back";
                   return (
                     <div
@@ -586,10 +620,10 @@ export function CommandCenter() {
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <p className="text-[11px] text-zinc-400">
-                            {mut.channelName} · {formatPacificTime(mut.appliedAt)}
+                            {mut.channel_name} · {formatPacificTime(mut.applied_at)}
                           </p>
                           <p className="mt-0.5 font-mono text-xs font-medium text-zinc-100">
-                            {mut.paramPath}
+                            {mut.param_path}
                           </p>
                         </div>
                         {rolledBack ? (
@@ -611,11 +645,11 @@ export function CommandCenter() {
                       </div>
                       <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
                         <span className="rounded bg-zinc-800 px-2 py-0.5 font-mono text-zinc-400 line-through">
-                          {mut.oldValue}
+                          {mut.old_value}
                         </span>
                         <span className="text-zinc-500">-&gt;</span>
                         <span className="rounded bg-emerald-950/70 px-2 py-0.5 font-mono text-emerald-300 border border-emerald-700/40">
-                          {mut.newValue}
+                          {mut.new_value}
                         </span>
                       </div>
                       <p className="mt-2 text-xs leading-relaxed text-zinc-400">{mut.reason}</p>
@@ -728,7 +762,7 @@ function HeartbeatCard({
           <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-2.5">
             <p className="text-[10px] uppercase tracking-wider text-zinc-500">Workers</p>
             <p className="mt-0.5 text-base font-semibold text-zinc-100">
-              {data.heartbeat.activeWorkers}
+              {data.heartbeat.active_workers}
             </p>
           </div>
           <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-2.5">
@@ -744,7 +778,7 @@ function HeartbeatCard({
           <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-2.5">
             <p className="text-[10px] uppercase tracking-wider text-zinc-500">Mail Path</p>
             <div className="mt-1 flex items-center gap-1 text-xs font-medium">
-              {data.heartbeat.mailPathAlive ? (
+              {data.heartbeat.mail_path_alive ? (
                 <>
                   <MailCheck className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
                   <span className="text-emerald-300">Alive</span>
@@ -760,7 +794,7 @@ function HeartbeatCard({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          {Object.entries(data.heartbeat.jobsByStage).map(([stage, count]) => (
+          {Object.entries(data.heartbeat.jobs_by_stage).map(([stage, count]) => (
             <Badge key={stage} variant="default">
               {stage}: {count}
             </Badge>
@@ -781,6 +815,8 @@ function VideoCard({
   onTogglePlayer: () => void;
 }) {
   const isShort = video.kind !== "long_form";
+  const showCleanSoak = video.hold === null && Boolean(video.soak_signal_label);
+
   return (
     <Card>
       <CardHeader className="pb-2">
@@ -791,6 +827,7 @@ function VideoCard({
             <Badge variant="neutral">
               {video.privacy === "not_uploaded" ? "local" : video.privacy}
             </Badge>
+            {video.hold && <Badge variant="danger">Held</Badge>}
           </div>
           <span className="shrink-0 font-mono text-xs text-zinc-300">
             ${video.cost_usd.toFixed(2)}
@@ -801,7 +838,7 @@ function VideoCard({
         </CardTitle>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-400">
           <span>{video.channel_name}</span>
-          <span>{formatDuration(video.durationSec)}</span>
+          <span>{formatDuration(video.duration_sec)}</span>
           <span className="inline-flex items-center gap-1">
             <Clock className="h-3 w-3" />
             Slot: {formatPacificTime(video.publish_slot_at)}
@@ -810,21 +847,30 @@ function VideoCard({
       </CardHeader>
 
       <CardContent className="flex flex-col gap-3">
-        {video.soakSignalLabel && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-800/50 bg-emerald-950/30 px-3 py-2 text-xs">
-            <div className="flex items-center gap-1.5 text-emerald-300">
-              <ShieldCheck className="h-4 w-4 shrink-0" />
-              <span className="font-medium">{video.soakSignalLabel}</span>
-            </div>
-            {video.soakEvidenceLevel && (
-              <span className="text-[11px] text-emerald-200/75">
-                Evidence: {EVIDENCE_LABELS[video.soakEvidenceLevel]}
-              </span>
-            )}
+        {video.hold ? (
+          <div className="flex items-center gap-2 rounded-xl border border-rose-800/50 bg-rose-950/30 px-3 py-2 text-xs text-rose-200">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400" />
+            <span>
+              Held ({video.hold}): {video.hold_reason ?? "Waiting on triage"}
+            </span>
           </div>
+        ) : (
+          showCleanSoak && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-800/50 bg-emerald-950/30 px-3 py-2 text-xs">
+              <div className="flex items-center gap-1.5 text-emerald-300">
+                <ShieldCheck className="h-4 w-4 shrink-0" />
+                <span className="font-medium">{video.soak_signal_label}</span>
+              </div>
+              {video.soak_evidence_level && (
+                <span className="text-[11px] text-emerald-200/75">
+                  Evidence: {EVIDENCE_LABELS[video.soak_evidence_level]}
+                </span>
+              )}
+            </div>
+          )
         )}
 
-        {video.previewUrl && (
+        {video.preview_url && (
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between">
               <Button
@@ -836,9 +882,9 @@ function VideoCard({
                 <Play className="h-3.5 w-3.5" />
                 {expanded ? "Hide player" : "Preview video"}
               </Button>
-              {video.soakEndsAt && (
+              {video.soak_ends_at && !video.hold && (
                 <span className="text-[11px] text-zinc-500">
-                  Soak ends {formatPacificTime(video.soakEndsAt)}
+                  Soak ends {formatPacificTime(video.soak_ends_at)}
                 </span>
               )}
             </div>
@@ -853,8 +899,8 @@ function VideoCard({
                   controls
                   playsInline
                   preload="metadata"
-                  poster={video.posterUrl ?? undefined}
-                  src={video.previewUrl}
+                  poster={video.poster_url ?? undefined}
+                  src={video.preview_url}
                   className={isShort ? "aspect-[9/16] w-full object-cover" : "aspect-video w-full"}
                 />
               </div>

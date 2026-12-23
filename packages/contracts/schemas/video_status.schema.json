@@ -121,6 +121,72 @@
     "cost_usd": {
       "type": "number",
       "minimum": 0
+    },
+    "duration_sec": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 0
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "preview_url": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "poster_url": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "soak_evidence_level": {
+      "anyOf": [
+        {
+          "enum": [
+            "api_only",
+            "api_and_mailbox",
+            "human_attested"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "soak_signal_label": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "soak_ends_at": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "type": "null"
+        }
+      ]
     }
   },
   "required": [

@@ -16,8 +16,8 @@ export interface ContentOSApiClientOptions {
 /**
  * Typed API client for the ContentOS Mobile Command Center.
  *
- * Defaults to clearly labelled demo-data mode while apps/api is built in parallel.
- * Set NEXT_PUBLIC_API_BASE_URL (and NEXT_PUBLIC_DATA_MODE=live) to talk to FastAPI.
+ * Set NEXT_PUBLIC_DATA_MODE=live to query FastAPI `/api/v1/*` (proxied via next.config.ts
+ * or targeted directly via NEXT_PUBLIC_API_BASE_URL). Defaults to clearly labelled demo mode.
  */
 export class ContentOSApiClient {
   readonly mode: DataMode;
@@ -29,11 +29,23 @@ export class ContentOSApiClient {
     const envBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL?.trim() ?? "";
     const envMode = process.env.NEXT_PUBLIC_DATA_MODE?.trim();
     this.baseUrl = (options.baseUrl ?? envBaseUrl).replace(/\/+$/, "");
-    this.mode =
-      options.mode ??
-      (envMode === "live" && this.baseUrl.length > 0 ? "live" : "demo");
+    this.mode = options.mode ?? (envMode === "live" ? "live" : "demo");
     this.auth = options.auth ?? defaultPasskeyAuthSeam;
     this.demoState = createInitialDemoData();
+  }
+
+  private apiUrl(path: string): string {
+    return this.baseUrl ? `${this.baseUrl}${path}` : path;
+  }
+
+  private buildHeaders(extra: Record<string, string> = {}): Record<string, string> {
+    const token = process.env.NEXT_PUBLIC_API_TOKEN?.trim();
+    return {
+      Accept: "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...this.auth.getAuthHeaders(),
+      ...extra,
+    };
   }
 
   private cloneDemo(): HomeCommandCenterData {
@@ -49,11 +61,8 @@ export class ContentOSApiClient {
     if (this.mode === "demo") {
       return this.cloneDemo();
     }
-    const resp = await fetch(`${this.baseUrl}/api/v1/home`, {
-      headers: {
-        Accept: "application/json",
-        ...this.auth.getAuthHeaders(),
-      },
+    const resp = await fetch(this.apiUrl("/api/v1/home"), {
+      headers: this.buildHeaders(),
       cache: "no-store",
     });
     if (!resp.ok) {
@@ -79,7 +88,7 @@ export class ContentOSApiClient {
           data: this.cloneDemo(),
         };
       }
-      const allowed = allowedButtonsForBreaker(target.breaker, target.isStrikeFreeze);
+      const allowed = allowedButtonsForBreaker(target.breaker, Boolean(target.is_strike_freeze));
       if (!allowed.includes(action)) {
         throw new Error(`Action "${action}" is not allowed for breaker "${target.breaker}"`);
       }
@@ -98,11 +107,11 @@ export class ContentOSApiClient {
       };
 
       target.status = "actioned";
-      target.actionedResult = labelMap[action];
-      target.actionedAt = new Date().toISOString();
-      target.actionedBy = "you (demo)";
+      target.actioned_result = labelMap[action];
+      target.actioned_at = new Date().toISOString();
+      target.actioned_by = "you (demo)";
       target.actions = [];
-      this.demoState.generatedAt = new Date().toISOString();
+      this.demoState.generated_at = new Date().toISOString();
 
       return {
         status: "handled",
@@ -111,15 +120,14 @@ export class ContentOSApiClient {
       };
     }
 
-    const resp = await fetch(`${this.baseUrl}/api/v1/alerts/${encodeURIComponent(alertId)}/actions`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "application/json",
-        ...this.auth.getAuthHeaders(),
+    const resp = await fetch(
+      this.apiUrl(`/api/v1/alerts/${encodeURIComponent(alertId)}/actions`),
+      {
+        method: "POST",
+        headers: this.buildHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ action, token }),
       },
-      body: JSON.stringify({ action, token }),
-    });
+    );
     if (!resp.ok) {
       throw new Error(`Alert action failed (${resp.status})`);
     }
@@ -128,7 +136,7 @@ export class ContentOSApiClient {
 
   async undoRsiMutation(mutationId: string): Promise<ActionResponse> {
     if (this.mode === "demo") {
-      const mut = this.demoState.rsiMutations.find((m) => m.id === mutationId);
+      const mut = this.demoState.rsi_mutations.find((m) => m.id === mutationId);
       if (!mut) {
         throw new Error("Mutation not found");
       }
@@ -140,23 +148,20 @@ export class ContentOSApiClient {
         };
       }
       mut.status = "rolled_back";
-      mut.rolledBackAt = new Date().toISOString();
-      this.demoState.generatedAt = new Date().toISOString();
+      mut.rolled_back_at = new Date().toISOString();
+      this.demoState.generated_at = new Date().toISOString();
       return {
         status: "handled",
-        message: `Rolled back ${mut.paramPath} to ${mut.oldValue}`,
+        message: `Rolled back ${mut.param_path} to ${mut.old_value}`,
         data: this.cloneDemo(),
       };
     }
 
     const resp = await fetch(
-      `${this.baseUrl}/api/v1/mutations/${encodeURIComponent(mutationId)}/undo`,
+      this.apiUrl(`/api/v1/mutations/${encodeURIComponent(mutationId)}/undo`),
       {
         method: "POST",
-        headers: {
-          Accept: "application/json",
-          ...this.auth.getAuthHeaders(),
-        },
+        headers: this.buildHeaders(),
       },
     );
     if (!resp.ok) {
@@ -169,17 +174,14 @@ export class ContentOSApiClient {
     if (this.mode === "demo") {
       const current = this.demoState.heartbeat.status;
       this.demoState.heartbeat.status = current === "running" ? "paused" : "running";
-      this.demoState.heartbeat.updatedAt = new Date().toISOString();
-      this.demoState.generatedAt = new Date().toISOString();
+      this.demoState.heartbeat.updated_at = new Date().toISOString();
+      this.demoState.generated_at = new Date().toISOString();
       return this.cloneDemo();
     }
 
-    const resp = await fetch(`${this.baseUrl}/api/v1/factory/toggle`, {
+    const resp = await fetch(this.apiUrl("/api/v1/factory/toggle"), {
       method: "POST",
-      headers: {
-        Accept: "application/json",
-        ...this.auth.getAuthHeaders(),
-      },
+      headers: this.buildHeaders(),
     });
     if (!resp.ok) {
       throw new Error(`Factory toggle failed (${resp.status})`);

@@ -76,7 +76,7 @@ class InMemoryOpsBackend:
     ) -> None:
         self.running = running
         self.channels: dict[str, str] = dict(
-            channels or {"BrandNameHistory": "full_autopilot", "BrandNameBadminton": "safe_launch_mode"}
+            channels or {"KestrelAtlas": "full_autopilot", "CinderWorkshop": "safe_launch_mode"}
         )
         self.videos: list[VideoStatusContract] = list(videos or [])
         self.spend = spend or SpendSnapshot(
@@ -85,20 +85,20 @@ class InMemoryOpsBackend:
             month_spent_usd=48.75,
             month_cap_usd=250.00,
             costliest_videos=[
-                ("Why Venice Is Built on Trees", 2.18),
-                ("The 1972 Badminton Scoring Shift", 1.84),
-                ("How Roman Concrete Heals Itself", 1.62),
+                ("How Clockwork Lighthouses Kept Time in Fog", 2.18),
+                ("Why Desert Wind Towers Need No Fans", 1.94),
+                ("Inside a Paper-Bridge Truss Test", 1.62),
             ],
         )
         self.digest = digest or DigestSnapshot(
             published_today=2,
             top_movers=[
-                "Why Venice Is Built on Trees: 14.2k engaged views, 7.1% CTR, 54% AVD",
-                "Venice Short #1: 9.8k engaged views, 76% stayed-to-watch",
+                "How Clockwork Lighthouses Kept Time in Fog: 14.2k engaged views, 7.1% CTR, 54% AVD",
+                "Folding a 40-Foot Solar Sail (Short #1): 9.8k engaged views, 76% stayed-to-watch",
             ],
             spend=self.spend,
             rsi_changes=[
-                ("mut-001", "BrandNameHistory pacing.target_wpm 158 -> 166"),
+                ("mut-001", "KestrelAtlas pacing.target_wpm 158 -> 166"),
             ],
             pending_studio_cards=1,
         )

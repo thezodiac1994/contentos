@@ -41,4 +41,10 @@ export interface VideoStatus {
   publish_slot_at: string | null;
   updated_at: string;
   cost_usd: number;
+  duration_sec?: number | null;
+  preview_url?: string | null;
+  poster_url?: string | null;
+  soak_evidence_level?: ("api_only" | "api_and_mailbox" | "human_attested") | null;
+  soak_signal_label?: string | null;
+  soak_ends_at?: string | null;
 }

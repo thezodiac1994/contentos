@@ -11,16 +11,52 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTex
 
 from contentos import db
 from contentos.quality import gold
+from contentos_api.phone_routes import create_phone_api_router, mount_telegram_from_env
 
 LOOPBACK = {"127.0.0.1", "::1", "localhost"}
 COOKIE = "label_token"
 
 app = FastAPI(title="ContentOS", docs_url=None, redoc_url=None, openapi_url=None)
+app.include_router(create_phone_api_router())
+mount_telegram_from_env(app)
+
+
+def _extract_bearer(request: Request) -> str:
+    auth = request.headers.get("authorization", "")
+    if auth.lower().startswith("bearer "):
+        return auth[7:].strip()
+    return request.headers.get("x-api-token", "").strip()
 
 
 @app.middleware("http")
 async def guard(request: Request, call_next):
-    if request.url.path == "/healthz":
+    path = request.url.path
+    if path == "/healthz":
+        return await call_next(request)
+    # Telegram webhooks authenticate via X-Telegram-Bot-Api-Secret-Token + chat allowlist in the router.
+    if path == "/webhooks/telegram" or path.startswith("/webhooks/telegram/"):
+        return await call_next(request)
+    if path.startswith("/api/v1/"):
+        api_token = os.environ.get("CONTENTOS_API_TOKEN") or os.environ.get("LABEL_TOKEN")
+        if request.method == "POST":
+            origin = request.headers.get("origin")
+            if origin and urlsplit(origin).netloc != request.headers.get("host"):
+                return JSONResponse({"detail": "cross-site request refused"}, 403)
+        if not api_token:
+            client = request.client.host if request.client else ""
+            if client not in LOOPBACK or request.url.hostname not in LOOPBACK:
+                return JSONResponse(
+                    {"detail": "set LABEL_TOKEN or CONTENTOS_API_TOKEN for non-loopback access"},
+                    403,
+                )
+            return await call_next(request)
+        bearer = _extract_bearer(request)
+        cookie_tok = request.cookies.get(COOKIE, "")
+        valid = (bearer and hmac.compare_digest(bearer.encode(), api_token.encode())) or (
+            cookie_tok and hmac.compare_digest(cookie_tok.encode(), api_token.encode())
+        )
+        if not valid:
+            return JSONResponse({"detail": "Authentication required"}, 401)
         return await call_next(request)
     token = os.environ.get("LABEL_TOKEN")
     if request.method == "POST":

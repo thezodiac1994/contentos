@@ -102,9 +102,9 @@ def _make_stack(fake_telegram: FakeTelegramServer):
     sample_video = VideoStatusContract(
         video_id=uuid4(),
         channel_id=uuid4(),
-        channel_name="BrandNameHistory",
+        channel_name="KestrelAtlas",
         kind="long_form",
-        title="Why Venice Is Built on Trees",
+        title="How Clockwork Lighthouses Kept Time in Fog",
         state="soaking",
         stage="Unlisted Soak",
         hold=None,
@@ -176,13 +176,13 @@ def test_breaker_alert_inline_buttons_and_idempotent_tap(fake_telegram: FakeTele
     config, adapter, backend, _, service, client = _make_stack(fake_telegram)
     alert = AlertContract(
         id=uuid4(),
-        dedupe_key="hold-venice-claim",
+        dedupe_key="hold-compass-claim",
         breaker="brand_safety_or_claim",
         channel_id=uuid4(),
-        channel_name="BrandNameHistory",
+        channel_name="KestrelAtlas",
         video_id=uuid4(),
-        title="Why Venice Is Built on Trees",
-        body="Copyright claim email received during soak.",
+        title="The Brass Compass That Never Points North",
+        body="Claim notice email received during soak.",
         status="open",
         actions=[],
         created_at=datetime.now(timezone.utc),
@@ -193,7 +193,7 @@ def test_breaker_alert_inline_buttons_and_idempotent_tap(fake_telegram: FakeTele
 
     method, body = fake_telegram.calls[-1]
     assert method == "sendMessage"
-    assert "HOLD  BrandNameHistory" in body["text"]
+    assert "HOLD  KestrelAtlas" in body["text"]
     keyboard = body["reply_markup"]["inline_keyboard"]
     flat_buttons = [btn for row in keyboard for btn in row]
     labels = [b["text"] for b in flat_buttons]
@@ -246,7 +246,7 @@ def test_provenance_breaker_never_shows_approve_button(fake_telegram: FakeTelegr
         dedupe_key="hold-provenance-missing",
         breaker="provenance",
         channel_id=uuid4(),
-        channel_name="BrandNameHistory",
+        channel_name="KestrelAtlas",
         video_id=uuid4(),
         title="Missing Music Licence",
         body="Asset row revoked before render.",
@@ -270,7 +270,7 @@ def test_kill_requires_confirmation_step(fake_telegram: FakeTelegramServer) -> N
         dedupe_key="hold-quality-floor",
         breaker="quality_floor",
         channel_id=uuid4(),
-        channel_name="BrandNameHistory",
+        channel_name="KestrelAtlas",
         video_id=uuid4(),
         title="Low Grip Draft",
         body="3 drafts below quality floor.",
@@ -376,12 +376,12 @@ def test_all_slash_commands_and_undo(fake_telegram: FakeTelegramServer) -> None:
     assert res["command"] == "/status"
     assert "Factory: RUNNING" in msg["text"]
     assert "Open alerts:" in msg["text"]
-    assert "Why Venice Is Built on Trees" in msg["text"]
+    assert "How Clockwork Lighthouses Kept Time in Fog" in msg["text"]
 
     # /pause <channel> + Undo button
-    res, msg = send_cmd("/pause BrandNameHistory")
+    res, msg = send_cmd("/pause KestrelAtlas")
     assert res["command"] == "/pause"
-    assert backend.channels["BrandNameHistory"] == "paused"
+    assert backend.channels["KestrelAtlas"] == "paused"
     undo_token = msg["reply_markup"]["inline_keyboard"][0][0]["callback_data"]
 
     # Tap Undo -> resumes channel
@@ -398,19 +398,19 @@ def test_all_slash_commands_and_undo(fake_telegram: FakeTelegramServer) -> None:
         },
     )
     assert undo_resp.status_code == 200
-    assert backend.channels["BrandNameHistory"] == "full_autopilot"
+    assert backend.channels["KestrelAtlas"] == "full_autopilot"
 
     # /resume <channel>
-    res, msg = send_cmd("/resume BrandNameBadminton")
+    res, msg = send_cmd("/resume CinderWorkshop")
     assert res["command"] == "/resume"
-    assert backend.channels["BrandNameBadminton"] == "full_autopilot"
+    assert backend.channels["CinderWorkshop"] == "full_autopilot"
 
     # /budget
     res, msg = send_cmd("/budget")
     assert res["command"] == "/budget"
     assert "$3.42 / $15.00" in msg["text"]
     assert "$48.75 / $250.00" in msg["text"]
-    assert "Why Venice Is Built on Trees" in msg["text"]
+    assert "How Clockwork Lighthouses Kept Time in Fog" in msg["text"]
 
     # /digest (must never say copyright check "passed")
     res, msg = send_cmd("/digest")
