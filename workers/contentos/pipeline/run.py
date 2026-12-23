@@ -6,6 +6,7 @@ YouTube already holds are all kept.
 """
 from __future__ import annotations
 
+import importlib.util
 import logging
 import os
 import signal
@@ -15,11 +16,14 @@ import time
 from collections.abc import Callable
 
 from contentos import db
+from contentos.media.tts import FakeLocalTTS, ProportionalTimestamper
+from contentos.media.whisperx_align import WhisperXAligner
 from contentos.ops.outbox import AlertOutboxWorker
 from contentos.ops.postgres_backend import PostgresOpsBackend
 from contentos.ops.postgres_store import PostgresOpsStore
 from contentos.ops.service import OpsService
 from contentos.ops.telegram import TelegramChannelAdapter, TelegramConfig
+from contentos.pipeline.elevenlabs import ElevenLabsTTS
 from contentos.pipeline.handlers import Pipeline
 from contentos.pipeline.machine import Worker, release_day_cap_holds
 from contentos.pipeline.production import Production
@@ -77,13 +81,38 @@ def serve(url: str, worker_id: str, handlers: dict, router_for: Callable, stop: 
                 alerts.stop()
 
 
+def voice_from_env():
+    """The narration provider and the aligner. The placeholder voice can never reach real YouTube."""
+    choice = os.environ.get("CONTENTOS_TTS", "placeholder")
+    if choice == "elevenlabs":
+        tts = ElevenLabsTTS.from_env()
+    elif choice == "placeholder":
+        tts = FakeLocalTTS()
+        log.warning("voice is the offline placeholder (flite): videos will stop at pre-flight")
+    else:
+        raise SystemExit(f"CONTENTOS_TTS must be 'placeholder' or 'elevenlabs', not {choice!r}")
+    default = "whisperx" if choice == "elevenlabs" else "proportional"
+    aligner = os.environ.get("CONTENTOS_ALIGNER", default)
+    if aligner == "whisperx":
+        if not importlib.util.find_spec("whisperx"):
+            raise SystemExit("the whisperx aligner needs `pip install -e .[align]`")
+        return tts, WhisperXAligner()
+    if aligner != "proportional" or choice == "elevenlabs":
+        raise SystemExit("real narration needs CONTENTOS_ALIGNER=whisperx")
+    return tts, ProportionalTimestamper()
+
+
 def handlers_from_env() -> dict:
-    handlers = {**Pipeline().handlers(), **Production().handlers()}
-    log.warning("voice is the offline placeholder (flite); no real speech provider is wired up yet")
+    tts, aligner = voice_from_env()
+    uploader = None
     if os.environ.get("CONTENTOS_YT_CLIENT_SECRETS"):
         from contentos.youtube import Settings, Uploader
 
-        handlers |= Uploader(Settings.from_env()).handlers()
+        uploader = Uploader(Settings.from_env())
+    production = Production(tts, aligner, youtube=uploader.settings.endpoints if uploader else None)
+    handlers = {**Pipeline().handlers(), **production.handlers()}
+    if uploader:
+        handlers |= uploader.handlers()
     else:
         log.warning("CONTENTOS_YT_CLIENT_SECRETS is not set; finished videos wait in `uploading`")
     return handlers

@@ -7,7 +7,7 @@ import math
 import re
 import subprocess
 from array import array
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
@@ -19,13 +19,18 @@ from .models import WordTiming
 class Speech:
     path: Path
     duration_s: float
+    source: dict = field(default_factory=dict)  # asset ledger columns: who made it and under what licence
 
 
 class TTSAdapter(Protocol):
     name: str
 
-    def synthesize(self, text: str, voice_id: str, out_path: Path, *, target_wpm: int) -> Speech:
-        """Write a mono 48 kHz WAV of `text` and return its measured duration."""
+    def synthesize(self, text: str, voice_id: str, out_path: Path, *, target_wpm: int,
+                   take: int = 0) -> Speech:
+        """Write a mono 48 kHz WAV of `text` and return its measured duration.
+
+        `take` above zero asks for a fresh reading because the last one was wrong.
+        """
         ...
 
 
@@ -52,13 +57,15 @@ class FakeLocalTTS:
     def __init__(self, engine: str | None = None) -> None:
         self.engine = engine or ("flite" if has_flite() else "tone")
 
-    def synthesize(self, text: str, voice_id: str, out_path: Path, *, target_wpm: int) -> Speech:
+    def synthesize(self, text: str, voice_id: str, out_path: Path, *, target_wpm: int, take: int = 0) -> Speech:
         out_path.parent.mkdir(parents=True, exist_ok=True)
         if self.engine == "flite":
             self._flite(text, voice_id, out_path, target_wpm)
         else:
             self._tone(text, out_path, target_wpm)
-        return Speech(out_path, ffmpeg.wav_duration_s(out_path))
+        return Speech(out_path, ffmpeg.wav_duration_s(out_path), {
+            "source_type": "code_rendered", "generator_ref": "workers/contentos/media/tts.py:fake-local",
+            "attribution_text": "Placeholder voice", "ai_provider": self.name, "ai_model": self.engine})
 
     def _flite(self, text: str, voice_id: str, out_path: Path, target_wpm: int) -> None:
         voice = voice_id.removeprefix("fake:")
@@ -67,13 +74,8 @@ class FakeLocalTTS:
         text_file.write_text(text, encoding="utf-8")
         raw = out_path.with_suffix(".raw.wav")
         ffmpeg.run("-f", "lavfi", "-i", f"flite=textfile='{text_file}':voice={voice}", raw)
-        trimmed = out_path.with_suffix(".trim.wav")
-        edge = "silenceremove=start_periods=1:start_threshold=-50dB"
-        ffmpeg.run("-i", raw, "-af", f"{edge},areverse,{edge},areverse", trimmed)
-        natural_wpm = len(text.split()) / ffmpeg.wav_duration_s(trimmed) * 60
-        tempo = min(1.25, max(0.6, target_wpm / natural_wpm))  # flite can run past 210 wpm
-        ffmpeg.run("-i", trimmed, "-af", f"atempo={tempo:.3f}", "-ar", str(ffmpeg.RATE), "-ac", "1", out_path)
-        for temp in (text_file, raw, trimmed):
+        trim_and_fit(raw, text, out_path, target_wpm, 0.6, 1.25)  # flite can run past 210 wpm
+        for temp in (text_file, raw):
             temp.unlink()
 
     def _tone(self, text: str, out_path: Path, target_wpm: int) -> None:
@@ -89,6 +91,17 @@ class FakeLocalTTS:
                 samples.append(int(6000 * envelope * tone))
             samples.extend([0] * (int(seconds * ffmpeg.RATE) - voiced))
         ffmpeg.write_wav(out_path, samples)
+
+
+def trim_and_fit(raw: Path, text: str, out_path: Path, target_wpm: int, slowest: float, fastest: float) -> None:
+    """Cut the silent edges, move the pace toward the show's within [slowest, fastest], write mono 48 kHz."""
+    trimmed = out_path.with_suffix(".trim.wav")
+    edge = "silenceremove=start_periods=1:start_threshold=-50dB"
+    ffmpeg.run("-i", raw, "-af", f"{edge},areverse,{edge},areverse", trimmed)
+    natural_wpm = len(text.split()) / ffmpeg.wav_duration_s(trimmed) * 60
+    tempo = min(fastest, max(slowest, target_wpm / natural_wpm))
+    ffmpeg.run("-i", trimmed, "-af", f"atempo={tempo:.3f}", "-ar", str(ffmpeg.RATE), "-ac", "1", out_path)
+    trimmed.unlink()
 
 
 def _word_spans(text: str, total_s: float) -> list[tuple[str, float]]:

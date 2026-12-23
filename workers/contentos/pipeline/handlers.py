@@ -11,7 +11,7 @@ from typing import Annotated, Literal
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from contentos.pipeline import manifest, thumbnails
+from contentos.pipeline import diagrams, gazetteer, manifest, thumbnails
 from contentos.pipeline.critique import MAX_LOOP, Verdict, decide, draft_position, position_of, record, revision_of
 from contentos.pipeline.machine import Advance, BrandSafetyBlock, Context, QualityFloor
 from contentos.quality import gold, lint, originality, text, thumbnail, visual
@@ -72,10 +72,12 @@ class DraftScene(BaseModel):
     props: dict
     sfx: list[Sfx] | None = Field(default=None, description="sound effects, at_s from the start of this scene")
     citations: list[Annotated[str, Field(min_length=1)]] = Field(default=[], description="source URLs copied from the input")
+    calculations: list[diagrams.Calculation] = Field(
+        default=[], description="how each on-screen figure that no source states was worked out")
 
     @model_validator(mode="after")
     def typed_props(self):
-        if errors := manifest.props_errors(self.composition_id, self.props):
+        if errors := diagrams.draft_errors(self.composition_id, self.props):
             raise ValueError("; ".join(errors[:3]))
         return self
 
@@ -146,8 +148,13 @@ class Pipeline:
     """The handlers plus the things tests replace: the embedder, and where files go."""
 
     def __init__(self, embed: originality.Embedder = originality.minilm, gold_root: Path | None = None,
-                 target_minutes: float = TARGET_MINUTES):
+                 target_minutes: float = TARGET_MINUTES, places: gazetteer.Gazetteer | None = None):
         self.embed, self.gold_root, self.target_minutes = embed, gold_root, target_minutes
+        self._places = places
+
+    @property
+    def places(self) -> gazetteer.Gazetteer:
+        return self._places or gazetteer.natural_earth()
 
     def handlers(self) -> dict:
         return {"queued": lambda ctx: Advance("packaging"), "packaging": self.packaging,
@@ -263,9 +270,10 @@ class Pipeline:
                      "max_words_on_screen": bible["visual_template"]["max_words_on_screen"]},
             "topic": topic["headline"], "sources": list(topic["sources"].values()),
             "promise": dict(chosen),
-            "compositions": {c: {"family": FAMILY[c], "props": manifest.props_schemas()[c]} for c in allowed},
+            "compositions": {c: {"family": FAMILY[c], "props": diagrams.draft_schema(c)} for c in allowed},
             "target_words": round(bible["target_wpm"] * self.target_minutes),
-            "faults": _faults(ctx, "script", position), "previous_draft": previous, "revision": revision,
+            "faults": _faults(ctx, "script", position), "revision": revision,
+            "previous_draft": [{**p, "props": diagrams.as_draft(p["composition_id"], p["props"])} for p in previous],
         }
         draft = ctx.router.run("scene_script", payload, output=Draft, video_id=video_id,
                                topic_id=ctx.video["topic_id"])
@@ -281,16 +289,20 @@ class Pipeline:
                     "props, citations, sfx) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
                     "ON CONFLICT (video_id, revision, scene_no) DO NOTHING",
                     (video_id, revision, number, round(clock, 2), round(end, 2), scene.narration,
-                     scene.composition_id, Jsonb(scene.props), Jsonb(citations),
+                     scene.composition_id, Jsonb(diagrams.resolve(scene.composition_id, scene.props, self.places)[0]),
+                     Jsonb(citations),
                      None if scene.sfx is None else Jsonb([c.model_dump() for c in scene.sfx])))
                 clock = end
         ctx.step("thesis", {"revision": revision}, lambda: {"thesis": draft.thesis})
+        ctx.step("calculations", {"revision": revision}, lambda: {
+            str(n): [c.model_dump() for c in s.calculations] for n, s in enumerate(draft.scenes, 1)})
         return Advance("script_critique")
 
     def script_critique(self, ctx: Context) -> Advance:
         video_id = ctx.video["id"]
         bible, topic = _show(ctx), _topic(ctx)
-        cut = manifest.load(ctx.conn, video_id)
+        # An unplaced map is still in its draft shape here; the guard below turns it back.
+        cut = manifest.load(ctx.conn, video_id, check=False)
         scenes, position = cut["scenes"], position_of(cut["revision"])
         script = " ".join(s["narration"] for s in scenes)
         opening = " ".join(script.split()[:bible["target_wpm"] // 2])
@@ -305,6 +317,13 @@ class Pipeline:
         if found:
             _block_on_lint(ctx, position, found, "script", SCRIPT_MARK)
             return Advance("scripting")
+
+        if untraced := self._diagram_faults(ctx, topic, scenes, cut["revision"]):
+            record(ctx.conn, video_id, position, [Verdict("script", 0, SCRIPT_MARK, False, untraced)])
+            if position[1] >= MAX_LOOP:
+                raise QualityFloor(f"maps or figures still untraceable after {MAX_LOOP} rewrites: "
+                                   f"{'; '.join(untraced[:3])}")
+            return Advance("scripting")  # not worth paying a judge for
 
         def judge(task, payload, output):
             return ctx.router.run(task, payload, output=output, video_id=video_id)
@@ -349,6 +368,17 @@ class Pipeline:
         if advance.to_state == "voicing":
             advance.updates["script_embedding"] = str(originality.embed_document(script, self.embed).tolist())
         return advance
+
+    def _diagram_faults(self, ctx: Context, topic: dict, scenes: list[dict], revision: int) -> list[str]:
+        calculations = ctx.step("calculations", {"revision": revision}, dict)
+        faults = []
+        for s in scenes:
+            urls = [c["url"] for c in s["citations"] or []]
+            found = diagrams.map_faults(s["composition_id"], s["props"], self.places)
+            found += diagrams.figure_faults(s["composition_id"], s["props"], urls,
+                                            calculations.get(str(s["scene_no"]), []), topic["sources"], self.places)
+            faults += [f"scene {s['scene_no']} {s['composition_id']}: {f}" for f in found]
+        return faults
 
     def _rules(self, ctx: Context, bible: dict, topic: dict, scenes: list[dict], script: str) -> list[str]:
         """The parts of the script gate that code can check, so no judge score can wave them through."""

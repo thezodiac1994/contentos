@@ -17,8 +17,8 @@ import yaml
 
 from contentos.db import ROOT
 from contentos.media.models import SceneManifest
-from contentos.media.produce import REMOTION_DIR, sfx_cues
-from contentos.pipeline import manifest, thumbnails
+from contentos.media.produce import REMOTION_DIR, sfx_cues, source_path
+from contentos.pipeline import gazetteer, manifest, thumbnails
 from contentos.pipeline.machine import ProvenanceError
 
 MAP_DATA = REMOTION_DIR / "src" / "mapdata"
@@ -120,6 +120,13 @@ def _map_need(scene_id: str, title: str) -> Need:
                 record["object_key"], fields)
 
 
+def _gazetteer_need(scene_id: str, title: str) -> Need:
+    record = gazetteer.record()
+    fields = {k: record[k] for k in ("source_type", "license_url", "receipt_object_key", "attribution_text")}
+    return Need("visual", scene_id, f"{record['title']} ({title})", file_sha(gazetteer.PLACES),
+                record["object_key"], fields)
+
+
 def _file_need(role: str, scene_id, title: str, path: Path, fields: dict) -> Need:
     if not path.is_file():
         raise ProvenanceError(f"the file behind '{title}' is missing")
@@ -131,16 +138,21 @@ def _ours(generator_ref: str, **extra) -> dict:
             "attribution_text": "Made by ContentOS", **extra}
 
 
-def voice_fields(tts) -> dict:
-    """Narration is synthetic speech whoever makes it, which drives YouTube's altered-content flag."""
-    if tts.name == "fake-local":
-        return _ours("workers/contentos/media/tts.py:fake-local", ai_provider="fake-local", ai_model="flite")
-    return {"source_type": "original_ai_generated", "attribution_text": f"Narration by {tts.name}",
-            "ai_provider": tts.name, "ai_model": getattr(tts, "model", None),
-            "license_url": getattr(tts, "license_url", None)}
+def voice_fields(audio: Path) -> dict:
+    """What made this file, as recorded beside it when it was voiced. Never taken from the current settings,
+    which may have changed since. A file of unknown origin cannot be verified.
+    """
+    record = source_path(audio)
+    if not record.is_file():
+        return {"source_type": "original_ai_generated", "attribution_text": "Narration of unknown origin"}
+    fields = json.loads(record.read_text())
+    receipt = fields.get("receipt_object_key")
+    if receipt and not (thumbnails.object_dir() / receipt).is_file():
+        del fields["receipt_object_key"]
+    return fields
 
 
-def needs(conn, video_id, tts) -> list[Need]:
+def needs(conn, video_id) -> list[Need]:
     cut = manifest.load(conn, video_id)
     bible = conn.execute(
         "SELECT c.bible FROM videos v JOIN show_bible_versions c ON c.id = v.show_bible_version_id "
@@ -152,8 +164,8 @@ def needs(conn, video_id, tts) -> list[Need]:
         scene_id, label = ids[scene["scene_no"]], f"scene {scene['scene_no']} {scene['composition_id']}"
         if not scene.get("voice"):
             raise ProvenanceError(f"{label} has no narration")
-        out.append(_file_need("voice", scene_id, f"Narration, {label}",
-                              thumbnails.object_dir() / scene["voice"]["audio_path"], voice_fields(tts)))
+        audio = thumbnails.object_dir() / scene["voice"]["audio_path"]
+        out.append(_file_need("voice", scene_id, f"Narration, {label}", audio, voice_fields(audio)))
         recipe = json.dumps({"composition": scene["composition_id"], "props": scene["props"], "style": style,
                              "renderer": renderer_version()}, sort_keys=True).encode()
         sha = hashlib.sha256(recipe).hexdigest()
@@ -161,6 +173,8 @@ def needs(conn, video_id, tts) -> list[Need]:
                         _ours(f"packages/remotion@{renderer_version()}:{scene['composition_id']}"), recipe))
         if style == "atlas" or scene["composition_id"] == "RouteTrace":
             out.append(_map_need(scene_id, label))
+        if scene["composition_id"] == "RouteTrace":
+            out.append(_gazetteer_need(scene_id, label))
     work = media_dir(video_id) / "work"
     synth = "workers/contentos/media/synth.py"
     out.append(_file_need("music", None, "Music bed", work / "bed.wav", _ours(f"{synth}:music_bed")))
@@ -208,9 +222,9 @@ def register(conn, video_id, items: list[Need], verified_by: str = "pipeline") -
                 (video_id, need.scene_id, need.role, need.sha256))
 
 
-def verify(conn, video_id, tts) -> None:
+def verify(conn, video_id) -> None:
     faults = []
-    for need in needs(conn, video_id, tts):
+    for need in needs(conn, video_id):
         row = conn.execute(
             "SELECT a.status = 'verified' AND (a.license_expires_at IS NULL OR a.license_expires_at > now()) AS ok, "
             "a.receipt_object_key FROM video_assets va JOIN asset_provenance a ON a.id = va.asset_id "

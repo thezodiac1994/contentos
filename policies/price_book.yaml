@@ -32,4 +32,10 @@ models:
     cache_write_per_mtok: 0.125
     cache_read_per_mtok: 0.01
     long_prompt: { over_tokens: 272000, input_per_mtok: 0.20, output_per_mtok: 0.75, cache_write_per_mtok: 0.25, cache_read_per_mtok: 0.02 }
+# Speech is billed per character sent. Checked 2026-12-23 against https://elevenlabs.io/pricing/api
+# (same dollar price on every paid plan; pay-as-you-go, excluding tax).
+speech:
+  eleven_multilingual_v2: { provider: elevenlabs, usd_per_1k_chars: 0.08 }
+  eleven_v4: { provider: elevenlabs, usd_per_1k_chars: 0.08 }
+  eleven_flash_v2_5: { provider: elevenlabs, usd_per_1k_chars: 0.04 }
 web_search_per_call: 0.01   # both providers: $10 per 1,000 searches, plus search content billed as input tokens

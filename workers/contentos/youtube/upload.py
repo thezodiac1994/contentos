@@ -25,6 +25,7 @@ from psycopg.types.json import Jsonb
 
 from contentos.db import ROOT
 from contentos.pipeline.machine import Advance, Context, Defer, Hold, TransientError, renew
+from contentos.pipeline.voices import is_fake_youtube, stand_in_voices
 from contentos.router.router import digest
 
 from .api import ApiError, AuthRequired, Channel, Endpoints, OAuthClient, QuotaExhausted, send
@@ -96,13 +97,16 @@ def checked_file(ctx: Context, settings: Settings, key: str | None, sha256: str,
     return path
 
 
-def assert_publishable(ctx: Context) -> None:
+def assert_publishable(ctx: Context, endpoints: Endpoints) -> None:
     """Raises CO002 (the worker holds for provenance) or CO007 (all channels frozen)."""
     ctx.conn.execute("SELECT assert_provenance(%s), assert_no_incident()", (ctx.video["id"],))
     roles = {r["role"] for r in ctx.conn.execute(
         "SELECT DISTINCT role FROM video_assets WHERE video_id = %s", (ctx.video["id"],))}
     if missing := {"visual", "voice"} - roles:
         raise Hold("provenance", f"the asset ledger has no {' or '.join(sorted(missing))} row")
+    if not is_fake_youtube(endpoints) and (stand_ins := stand_in_voices(ctx.conn, ctx.video["id"])):
+        raise Hold("provenance", f"the narration is a placeholder voice ({', '.join(stand_ins)}); "
+                                 "it must not be uploaded")
     if ctx.conn.execute("SELECT hold FROM videos WHERE id = %s", (ctx.video["id"],)).fetchone()["hold"]:
         raise Defer(timedelta(0), "held")
 
@@ -157,7 +161,7 @@ class Uploader:
             return
         if not video["youtube_channel_id"] or not video["autopilot_consent_at"]:
             raise Defer(timedelta(hours=1), "the channel is not connected")
-        assert_publishable(ctx)
+        assert_publishable(ctx, self.settings.endpoints)
         path = checked_file(ctx, self.settings, video["master_object_key"], video["master_sha256"], "master video")
         channel = self.settings.channel(ctx.conn, video["channel_id"])
 
@@ -279,7 +283,7 @@ class Uploader:
                 if offset >= size:
                     raise TransientError("YouTube has every byte but has not answered yet")
                 renew(ctx.conn, ctx.video["id"], ctx.worker, ctx.ttl)
-                assert_publishable(ctx)
+                assert_publishable(ctx, self.settings.endpoints)
                 if end == size:
                     ctx.conn.execute("UPDATE upload_attempts SET final_chunk_sent_at = now() "
                                      "WHERE id = %s AND status = 'session_open'", (attempt["id"],))

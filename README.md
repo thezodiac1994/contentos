@@ -109,6 +109,22 @@ $3.60 in searches alone.
 `sources` hold at least five `{"title", "url"}` records; the script may cite nothing else. Channels differ
 only by show bible. There is no worker daemon yet, and voicing onwards is not wired.
 
+## Narration, alignment and the diagram guard
+
+A video whose narration came from anything but a real provider (`elevenlabs`) fails pre-flight and is
+refused by the uploader, unless the upload URLs all point at this machine (the fake YouTube server). No
+setting turns this off.
+
+To narrate for real, set `CONTENTOS_TTS=elevenlabs`, `ELEVENLABS_API_KEY` and a voice id, and install the
+aligner: `pip install torch==2.8.0 torchaudio==2.8.0 torchvision==0.23.0 --index-url
+https://download.pytorch.org/whl/cpu`, then `pip install -e ".[align]"`. It also needs NLTK's `punkt_tab`
+data. Audio is cached under `objects/narration` with a licence receipt under `objects/receipts`; keep
+both, since losing them means asking ElevenLabs' history for the file again.
+
+Maps take place names ("Town, Country") and get coordinates from Natural Earth. It lists about 7,300
+towns, so small places are missing. A figure shown on screen must appear in the `excerpt`, `text`,
+`notes` or `title` of a topic source that the scene cites, or be a declared calculation.
+
 ## Tests
 
 ```bash

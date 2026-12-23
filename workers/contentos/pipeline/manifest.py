@@ -59,7 +59,7 @@ def validate(manifest: dict) -> None:
             raise ValueError(f"scene {scene['scene_no']}: {errors[0]}")
 
 
-def load(conn, video_id, revision: int | None = None) -> dict:
+def load(conn, video_id, revision: int | None = None, check: bool = True) -> dict:
     """The manifest of one script revision (the latest by default). Voice is added by a later step."""
     video = conn.execute(
         "SELECT v.kind::text AS kind, c.bible, c.version FROM videos v "
@@ -85,5 +85,6 @@ def load(conn, video_id, revision: int | None = None) -> dict:
         for scene in manifest["scenes"]:
             if scene["voice"] is None:
                 del scene["voice"]
-    validate(manifest)
+    if check:
+        validate(manifest)
     return manifest

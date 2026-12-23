@@ -1,5 +1,5 @@
 {
- "note": "SYNTHETIC test fixture. The place, people, records and numbers are invented; the model answers are canned.",
+ "note": "SYNTHETIC test fixture. The story, people, records and letter counts are invented (the two towns are real gazetteer entries, used only as map points); the model answers are canned.",
  "show_bible": {
   "schema_version": 1,
   "show": {
@@ -68,7 +68,8 @@
   "sources": [
    {
     "title": "The Quillby harbour ledger (synthetic test source)",
-    "url": "https://example.invalid/quillby/1"
+    "url": "https://example.invalid/quillby/1",
+    "excerpt": "Synthetic record: the first tide post went up in 1874, and the last run was rowed in 1909."
    },
    {
     "title": "The Quillby parish minutes (synthetic test source)",
@@ -80,11 +81,13 @@
    },
    {
     "title": "The Quillby tide tables (synthetic test source)",
-    "url": "https://example.invalid/quillby/4"
+    "url": "https://example.invalid/quillby/4",
+    "excerpt": "Synthetic table: a second boat followed in 1891."
    },
    {
     "title": "The Quillby postal inspector's letter (synthetic test source)",
-    "url": "https://example.invalid/quillby/5"
+    "url": "https://example.invalid/quillby/5",
+    "excerpt": "Synthetic letter: 60 letters a week in 1874, 140 in 1891 and 35 in 1909."
    },
    {
     "title": "The Quillby ferryman's diary (synthetic test source)",
@@ -168,54 +171,24 @@
     },
     {
      "composition_id": "RouteTrace",
-     "narration": "The mail boat ran from Quillby to Osier Point, forty two miles each way, creeping along the islands to shelter from the westerly swell.",
+     "narration": "In this invented tale the mail boat ran from Inverness to Fort William, fifty six miles as the crow flies, hugging the shore to shelter from the swell.",
      "props": {
       "title": "The mail route",
       "places": [
        {
-        "name": "Quillby",
-        "at": [
-         -5.83,
-         57.0
-        ],
-        "side": "right"
+        "name": "Inverness, United Kingdom",
+        "side": "top"
        },
        {
-        "name": "Osier Point",
-        "at": [
-         -7.32,
-         57.15
-        ],
-        "side": "top"
+        "name": "Fort William, United Kingdom",
+        "side": "left"
        }
       ],
       "routes": [
        {
-        "points": [
-         [
-          -5.83,
-          57.0
-         ],
-         [
-          -6.2,
-          57.05
-         ],
-         [
-          -6.55,
-          56.95
-         ],
-         [
-          -6.9,
-          57.0
-         ],
-         [
-          -7.15,
-          57.08
-         ],
-         [
-          -7.32,
-          57.15
-         ]
+        "via": [
+         "Inverness, United Kingdom",
+         "Fort William, United Kingdom"
         ],
         "draw": [
          0.1,
@@ -226,34 +199,32 @@
       "camera": [
        {
         "t": 0,
-        "center": [
-         -5.5,
-         56.6
-        ],
-        "span": 16
+        "focus": [
+         "Inverness, United Kingdom",
+         "Aberdeen, United Kingdom",
+         "Glasgow, United Kingdom"
+        ]
        },
        {
         "t": 0.5,
-        "center": [
-         -6.5,
-         57.0
-        ],
-        "span": 6
+        "focus": [
+         "Inverness, United Kingdom",
+         "Fort William, United Kingdom"
+        ]
        },
        {
         "t": 1,
-        "center": [
-         -6.6,
-         57.05
-        ],
-        "span": 4.5
+        "focus": [
+         "Fort William, United Kingdom"
+        ]
        }
       ],
       "stat": {
-       "value": 42,
+       "value": 56,
        "unit": "miles"
       }
      },
+     "calculations": [{"op": "distance_miles", "inputs": [{"place": "Inverness, United Kingdom"}, {"place": "Fort William, United Kingdom"}], "result": 56}],
      "citations": [
       "https://example.invalid/quillby/2",
       "https://example.invalid/quillby/3"
@@ -398,7 +369,7 @@
     },
     {
      "composition_id": "Timeline",
-     "narration": "The ledger gives three dates. The first post went up in eighteen seventy four, a second boat followed, and the last run was rowed in nineteen nine.",
+     "narration": "The ledger gives three dates. The first post went up in eighteen seventy four, a second boat followed, and the last run was rowed in nineteen oh nine.",
      "props": {
       "title": "Three dates",
       "events": [

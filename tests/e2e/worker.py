@@ -30,7 +30,7 @@ def main(url: str, youtube: str, call_log: str) -> None:
 
     settings = Settings(Vault(TOKEN_KEY), OAuthClient("client-id", "client-secret"), endpoints_at(youtube),
                         chunk_bytes=CHUNK_UNIT, gap=timedelta(0))
-    handlers = {**Pipeline(embed=fake_embed, target_minutes=1.2).handlers(), **Production().handlers(),
+    handlers = {**Pipeline(embed=fake_embed, target_minutes=1.2).handlers(), **Production(youtube=settings.endpoints).handlers(),
                 **Uploader(settings).handlers()}
     serve(url, "e2e-worker", handlers,
           lambda conn: build_router(conn, providers={"anthropic": FakeProvider(answer)}),

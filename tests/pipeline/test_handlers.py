@@ -117,8 +117,8 @@ def seed(conn, bible, topic, sources=5, key=None):
                                    "VALUES (%s,1,%s,'test') RETURNING id", (book, Jsonb(bible))).fetchone()["id"]
             series = conn.execute("INSERT INTO series (channel_id, name, premise) VALUES (%s,'s','test') "
                                   "RETURNING id", (channel,)).fetchone()["id"]
-        research = [{"title": f"Invented record {i}", "url": f"https://example.invalid/{topic.split()[0]}/{i}"}
-                    for i in range(sources)]
+        research = [{"title": f"Invented record {i}", "url": f"https://example.invalid/{topic.split()[0]}/{i}",
+                     "excerpt": "Invented: in 1901 the toll was 4."} for i in range(sources)]
         topic_id = conn.execute("INSERT INTO topics (channel_id, headline, dedupe_hash, sources) "
                                 "VALUES (%s,%s,%s,%s) RETURNING id", (channel, topic, key, Jsonb(research))
                                 ).fetchone()["id"]

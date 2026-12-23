@@ -5,9 +5,10 @@ import hashlib
 import json
 import os
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any, Callable, TypeVar
 from uuid import UUID
 
 import psycopg
@@ -17,7 +18,8 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ValidationError
 
 from contentos.db import ROOT
-from contentos.router.providers import Completion, ModelRequest, Provider, ProviderRejected, ProviderUnavailable
+from contentos.router.providers import (Completion, ModelRequest, Provider, ProviderRejected, ProviderUnavailable,
+                                       ProviderUncertain)
 from contentos.router.tasks import TASKS, TaskSpec
 
 T = TypeVar("T", bound=BaseModel)
@@ -26,6 +28,8 @@ PROFILES = ROOT / "policies" / "profiles.yaml"
 # Tokens a provider adds around the request (tool and format instructions).
 OVERHEAD_TOKENS = 1_000
 SEARCH_CONTENT_TOKENS = 20_000
+# How long a narration request that was cut off is given to finish at the provider before it is sent again.
+SPEECH_IN_FLIGHT = timedelta(minutes=3)
 
 
 def load_profile(name: str | None = None) -> dict:
@@ -44,6 +48,10 @@ class InvalidModelOutput(Exception):
     pass
 
 
+class NarrationLost(Exception):
+    """Paid-for audio that nobody still has. Buying it again is a person's decision."""
+
+
 def digest(value: Any) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, default=str).encode()).hexdigest()
 
@@ -53,11 +61,12 @@ class PriceBook:
     version: str
     models: dict[str, dict]
     search_usd: Decimal
+    speech: dict[str, dict]
 
     @classmethod
     def load(cls, path: Path = PRICE_BOOK) -> PriceBook:
         data = yaml.safe_load(path.read_text())
-        return cls(data["version"], data["models"], Decimal(str(data["web_search_per_call"])))
+        return cls(data["version"], data["models"], Decimal(str(data["web_search_per_call"])), data.get("speech", {}))
 
     def _rate(self, model: str, key: str, prompt_tokens: int) -> Decimal:
         entry = self.models[model]
@@ -74,6 +83,11 @@ class PriceBook:
                 + cache_write_tokens * self._rate(model, "cache_write_per_mtok", prompt)
                 + output_tokens * self._rate(model, "output_per_mtok", prompt)
                 + searches * self.search_usd)
+
+    def speech_cost(self, model: str, characters: int) -> Decimal:
+        if model not in self.speech:
+            raise ProviderRejected(f"{model} has no price in the price book, so it cannot be called")
+        return Decimal(str(self.speech[model]["usd_per_1k_chars"])) * characters / 1000
 
     def worst_case(self, request: ModelRequest) -> Decimal:
         # A token is at least one byte, so byte length bounds the token count from above.
@@ -214,6 +228,63 @@ class ModelRouter:
                 raise InvalidModelOutput(f"{spec.name}: the model refused")
             return c.text
         raise ProviderUnavailable(f"{spec.name}: every provider is unavailable") from outage
+
+    # -- paid speech ---------------------------------------------------------------------------------
+
+    def narrate(self, key: str, model: str, characters: int, video_id, *, cached: Callable[[], bool],
+                buy: Callable[[], None], recover: Callable[[datetime], bool]) -> None:
+        """Pay for one piece of narration at most once, however often this is retried.
+
+        `cached` says whether the audio is already saved here. `buy` calls the provider and saves it.
+        `recover(since)` fetches audio the provider made after `since` but that was never saved, and says
+        whether it found any. The reservation is committed before `buy`, so a kill at any point leaves a
+        row that sends the next attempt to the provider's history and not straight to a second purchase.
+        """
+        if self.conn.info.transaction_status != TransactionStatus.IDLE or not self.conn.autocommit:
+            raise RuntimeError("ModelRouter needs an idle autocommit connection")
+        usd = self.prices.speech_cost(model, characters)
+        provider = self.prices.speech[model]["provider"]
+        prefix = f"tts:{key}:"
+        self.conn.execute("SELECT pg_advisory_lock(hashtext(%s))", (prefix,))
+        try:
+            paid = self.conn.execute(
+                "SELECT id, status::text AS status, created_at, now() - created_at AS age FROM token_ledger "
+                "WHERE starts_with(idempotency_key, %s) AND status <> 'released' ORDER BY created_at DESC LIMIT 1",
+                (prefix,)).fetchone()
+            if paid and (cached() or recover(paid["created_at"])):
+                if paid["status"] == "reserved":
+                    self._settle_speech(paid["id"], usd, characters)
+                return
+            if cached():
+                return  # bought under an earlier database; the file and its receipt are still here
+            if paid:
+                if paid["status"] == "settled":
+                    raise NarrationLost("narration was paid for but neither this machine nor the provider "
+                                                "still has it; it will not be bought again without a person")
+                if paid["age"] < SPEECH_IN_FLIGHT:
+                    raise ProviderUncertain("an earlier narration request may still be running")
+                self._release(paid["id"], Decimal(0))  # the provider has no record of making it
+            count = self.conn.execute("SELECT count(*) AS n FROM token_ledger WHERE starts_with(idempotency_key, %s)",
+                                      (prefix,)).fetchone()["n"]
+            if self.run_budget_usd is not None and self.run_spent_usd + usd > self.run_budget_usd:
+                raise SpendCapExceeded(f"run cap ${self.run_budget_usd} would be exceeded")
+            ledger_id = self._reserve(f"{prefix}{count + 1}", video_id, "tts", provider, model, "tts", usd)
+            self.run_spent_usd += usd
+            try:
+                buy()
+            except (ProviderUnavailable, ProviderRejected):
+                self._release(ledger_id, usd)
+                raise
+            # Any other exception leaves the reservation counted: the provider may have billed it.
+            self._settle_speech(ledger_id, usd, characters)
+        finally:
+            if not self.conn.closed:
+                self.conn.execute("SELECT pg_advisory_unlock(hashtext(%s))", (prefix,))
+
+    def _settle_speech(self, ledger_id, usd: Decimal, characters: int) -> None:
+        self.conn.execute(
+            "UPDATE token_ledger SET status = 'settled', actual_usd = %s, billed_units = %s WHERE id = %s",
+            (usd.quantize(Decimal("0.000001"), "ROUND_UP"), characters, ledger_id))
 
     def _release(self, ledger_id, worst: Decimal) -> None:
         self.conn.execute("UPDATE token_ledger SET status = 'released' WHERE id = %s", (ledger_id,))

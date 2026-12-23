@@ -20,14 +20,18 @@ from contentos.media import audit, ffmpeg, mastering
 from contentos.media.models import LEAD_IN_S, Scene, SceneManifest, SfxCue, timed
 from contentos.media.produce import bundle, master_audio, render_video, voice_scene
 from contentos.media.shorts import MAX_S, select_shorts, slice_short
+from contentos.media.transcript import misreads
 from contentos.media.tts import FakeLocalTTS, ProportionalTimestamper
-from contentos.pipeline import ledger, manifest, thumbnails
+from contentos.numbers import numbers
+from contentos.pipeline import diagrams, gazetteer, ledger, manifest, thumbnails
 from contentos.pipeline.ledger import file_sha, key_of, media_dir
-from contentos.pipeline.machine import Advance, BrandSafetyBlock, Context, QualityFloor
+from contentos.pipeline.machine import Advance, BrandSafetyBlock, Context, ProvenanceError, QualityFloor
+from contentos.pipeline.voices import is_fake_youtube, stand_in_voices
 from contentos.quality import lint
 from contentos.router.router import digest
 
 MAX_REVOICE = 2
+MAX_READINGS = 2  # one paid second reading when a scene is misread, then a person
 WPM_TOLERANCE = 0.10
 MAX_RENDER_ATTEMPTS = 3
 HOOK_RESERVE_S = 18.0  # room kept for a new opening and closing line of at most MAX_LINE_WORDS each
@@ -64,10 +68,19 @@ def _probe(path: Path) -> tuple[int, int, float]:
 
 
 class Production:
-    def __init__(self, tts=None, aligner=None, concurrency: int = 2):
+    def __init__(self, tts=None, aligner=None, concurrency: int = 2, youtube=None, places=None):
+        """`youtube` is where finished videos will be sent (the uploader's Endpoints). Unless it is the fake
+        server, pre-flight refuses a placeholder voice.
+        """
         self.tts = tts or FakeLocalTTS()
         self.aligner = aligner or ProportionalTimestamper()
         self.concurrency = concurrency
+        self.youtube = youtube
+        self._places = places
+
+    @property
+    def places(self) -> gazetteer.Gazetteer:
+        return self._places or gazetteer.natural_earth()
 
     def handlers(self) -> dict:
         return {"voicing": self.voicing, "mastering": self.mastering, "provenance_check": self.provenance_check,
@@ -78,15 +91,28 @@ class Production:
     def _voice(self, ctx: Context, scene: Scene, bible: dict, take: int = 0) -> Scene:
         def speak():
             root = media_dir(ctx.video["id"])
-            done = voice_scene(scene, bible, root, self.tts, self.aligner)
+            tts = self.tts.bound(ctx.router, ctx.video["id"]) if hasattr(self.tts, "bound") else self.tts
+            for reading in range(MAX_READINGS):
+                done = voice_scene(scene, bible, root, tts, self.aligner, take=reading)
+                wrong = self._misread(root / done.voice.audio_path, scene.narration)
+                if not wrong:
+                    break
+            else:
+                raise QualityFloor(f"scene {scene.scene_no} was misread {MAX_READINGS} times: {'; '.join(wrong[:4])}")
             voice = replace(done.voice, audio_path=key_of(root / done.voice.audio_path))
             return replace(done, voice=voice).to_dict()["voice"]
 
-        inputs = [scene.scene_no, scene.composition_id, scene.narration, bible["voice_id"], self.tts.name, take]
+        inputs = [scene.scene_no, scene.composition_id, scene.narration, bible["voice_id"], self.tts.name,
+                  getattr(self.aligner, "name", "proportional"), take]
         voice = ctx.step(f"voice:{scene.scene_no}", inputs, speak)
         if not (thumbnails.object_dir() / voice["audio_path"]).is_file():
             voice = speak()
         return Scene.from_dict({**scene.to_dict(), "voice": voice})
+
+    def _misread(self, audio: Path, script: str) -> list[str]:
+        if not hasattr(self.aligner, "transcribe"):
+            return []
+        return misreads(script, self.aligner.transcribe(audio))
 
     def _takes(self, ctx: Context) -> int:
         """How often mastering has already sent this video back to be voiced again."""
@@ -123,7 +149,7 @@ class Production:
             ctx.conn.execute(
                 "UPDATE scenes SET start_s = %s, end_s = %s WHERE video_id = %s AND revision = %s AND scene_no = %s",
                 (round(s.start_s, 2), round(s.end_s, 2), video_id, cut.revision, s.scene_no))
-        ledger.register(ctx.conn, video_id, ledger.needs(ctx.conn, video_id, self.tts))
+        ledger.register(ctx.conn, video_id, ledger.needs(ctx.conn, video_id))
         return Advance("provenance_check")
 
     def _cut_short(self, ctx: Context, bible: dict) -> None:
@@ -135,6 +161,9 @@ class Production:
             raise QualityFloor(f"no part of the episode makes a Short of at most {MAX_S:.0f} seconds")
         window = picks[0]
         excerpt = [s.narration for s in episode.scenes[window.first:window.last + 1]]
+        # The new lines may only repeat figures the episode already states, which the guard has traced.
+        stated = {n for s in episode.scenes
+                  for n in numbers(" . ".join([s.narration, *manifest.visible_text(s.composition_id, s.props)]))}
         faults: list = []
         for _ in range(3):
             payload = {"show": bible["persona"], "title": ctx.video["title"], "excerpt": excerpt,
@@ -146,10 +175,12 @@ class Production:
                       for hit in lint.hits(text, surface)]
             faults += [f"a line is longer than {MAX_LINE_WORDS} words" for line in (lines.hook, lines.payoff)
                        if len(line.narration.split()) > MAX_LINE_WORDS]
+            faults += [f"the figure {n:g} is not in the episode" for line in (lines.hook, lines.payoff)
+                       for n in numbers(f"{line.title} . {line.narration}") if n not in stated]
             if not faults:
                 break
         else:
-            raise BrandSafetyBlock("the Short's new lines still fail the linter or are too long")
+            raise BrandSafetyBlock(f"the Short's new lines are still not usable: {'; '.join(faults[:3])}")
 
         hook = self._voice(ctx, Scene(1, "ShortHook", lines.hook.narration, {"title": lines.hook.title}), bible)
         payoff = self._voice(ctx, Scene(window.last - window.first + 3, "ShortPayoff", lines.payoff.narration,
@@ -170,7 +201,7 @@ class Production:
     # -- picture ---------------------------------------------------------------------------------
 
     def provenance_check(self, ctx: Context) -> Advance:
-        ledger.verify(ctx.conn, ctx.video["id"], self.tts)
+        ledger.verify(ctx.conn, ctx.video["id"])
         return Advance("rendering")
 
     def _bundle(self) -> Path:
@@ -185,7 +216,7 @@ class Production:
 
     def rendering(self, ctx: Context) -> Advance:
         video_id, bible = ctx.video["id"], _bible(ctx)
-        ledger.verify(ctx.conn, video_id, self.tts)
+        ledger.verify(ctx.conn, video_id)
         cut = timed(_cut(ctx))
         root = media_dir(video_id) / "render"
         root.mkdir(parents=True, exist_ok=True)
@@ -200,7 +231,7 @@ class Production:
             span = (round(s.start_s * cut.fps), round(s.end_s * cut.fps) - 1)
 
             def draw(out: Path, span=span):
-                ledger.verify(ctx.conn, video_id, self.tts)  # a licence may be withdrawn mid-render
+                ledger.verify(ctx.conn, video_id)  # a licence may be withdrawn mid-render
                 render_video(bible, cut, out, concurrency=self.concurrency, frames=span,
                              serve_url=str(self._bundle()))
 
@@ -272,7 +303,12 @@ class Production:
     def preflight(self, ctx: Context) -> Advance:
         video, video_id = ctx.video, ctx.video["id"]
         short = video["kind"] == "derivative_short"
-        ledger.verify(ctx.conn, video_id, self.tts)
+        ledger.verify(ctx.conn, video_id)
+        if not is_fake_youtube(self.youtube) and (stand_ins := stand_in_voices(ctx.conn, video_id)):
+            fault = f"the narration is a placeholder voice ({', '.join(stand_ins)}), which cannot be published"
+            ctx.conn.execute("INSERT INTO compliance_audits (video_id, gate, verdict, rule_version, findings) "
+                             "VALUES (%s,'preflight','fail','preflight@1',%s)", (video_id, Jsonb([{"faults": [fault]}])))
+            raise ProvenanceError(f"pre-flight: {fault}")
         cut = timed(_cut(ctx))
         master = thumbnails.object_dir() / video["master_object_key"]
         sha = file_sha(master) if master.is_file() else None
@@ -307,6 +343,8 @@ class Production:
             ((width, height) != (cut.width, cut.height), f"resolution is {width}x{height}"),
             (abs(seconds - cut.scenes[-1].end_s) > 0.5, f"duration {seconds:.1f}s differs from the script"),
             (short and seconds > MAX_S, f"a Short of {seconds:.0f}s is over {MAX_S:.0f}s")) if failed]
+        faults += [f"scene {s.scene_no}: {f}" for s in cut.scenes
+                   for f in diagrams.map_faults(s.composition_id, s.props, self.places)]
         ctx.conn.execute("INSERT INTO compliance_audits (video_id, gate, verdict, rule_version, findings) "
                          "VALUES (%s,'preflight',%s,%s,%s)",
                          (video_id, "fail" if faults else "pass", "preflight@1",

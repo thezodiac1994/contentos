@@ -22,6 +22,8 @@ dependencies = [
 
 [project.optional-dependencies]
 models = ["fastembed>=0.4", "faster-whisper>=1.1"]
+# Word alignment. Install the CPU torch wheels first, or pip brings the CUDA ones (several GB).
+align = ["whisperx==3.8.6"]
 dev = ["pytest>=8", "datamodel-code-generator>=0.26"]
 
 [tool.setuptools.packages.find]

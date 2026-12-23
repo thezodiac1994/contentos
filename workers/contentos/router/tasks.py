@@ -56,7 +56,9 @@ TASKS = {
                  "Write the scene-by-scene script with a thesis. Use only the listed compositions and their props. "
                  "Cite sources by their URL from the input, and cite at least five different ones. Include at least "
                  "one chart, map or calculation. Deliver on the title's promise within 15 seconds. Give a scene sfx cues "
-                 "(chime or whoosh, at_s from its start) only where a sound helps: usually one at a scene change."
+                 "(chime or whoosh, at_s from its start) only where a sound helps: usually one at a scene change. "
+                 "In maps name places as 'Town, Country'; never give coordinates. Every figure shown on screen must "
+                 "appear in the title or text of a source the scene cites, or be declared in calculations."
                  + _WRITER + _JSON, gemini_allowed=True, effort="medium"),
         TaskSpec("short_lines", "tier1", 4000,
                  "Write the new opening line and the closing line of a Short cut from the episode: each with an "

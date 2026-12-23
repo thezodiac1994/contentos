@@ -15,7 +15,7 @@ from psycopg.types.json import Jsonb
 
 from contentos.db import connect
 from contentos.router.providers import ProviderRejected, ProviderUncertain, ProviderUnavailable
-from contentos.router.router import InvalidModelOutput, ModelRouter, SpendCapExceeded, digest
+from contentos.router.router import InvalidModelOutput, ModelRouter, NarrationLost, SpendCapExceeded, digest
 
 log = logging.getLogger("contentos.pipeline")
 MAX_ATTEMPTS = 5
@@ -175,7 +175,7 @@ class Worker:
         except ProviderRejected as e:
             # A bad key or request will not fix itself; a person has to look.
             return self._hold(video, "quality_floor", f"provider rejected the request: {e}")
-        except (QualityFloor, InvalidModelOutput) as e:
+        except (QualityFloor, InvalidModelOutput, NarrationLost) as e:
             return self._hold(video, "quality_floor", str(e))
         except (TransientError, ProviderUnavailable, ProviderUncertain) as e:
             return self._back_off(video, e)

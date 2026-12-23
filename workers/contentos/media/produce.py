@@ -16,17 +16,24 @@ from .models import LEAD_IN_S, Scene, SceneManifest, Voice, timed
 REMOTION_DIR = Path(__file__).resolve().parents[3] / "packages" / "remotion"
 
 
+def source_path(audio: Path) -> Path:
+    return audio.with_suffix(".source.json")
+
+
 def voice_scene(
     scene: Scene,
     bible: dict[str, Any],
     public_dir: Path,
     tts: TTSAdapter | None = None,
     aligner: WordTimestamper | None = None,
+    take: int = 0,
 ) -> Scene:
     """Synthesize and align one scene. `audio_path` is stored relative to `public_dir`."""
     tts, aligner = tts or FakeLocalTTS(), aligner or ProportionalTimestamper()
     rel = f"voice/scene-{scene.scene_no:03d}-{scene.composition_id}.wav"
-    speech = tts.synthesize(scene.narration, bible["voice_id"], public_dir / rel, target_wpm=bible["target_wpm"])
+    speech = tts.synthesize(scene.narration, bible["voice_id"], public_dir / rel, target_wpm=bible["target_wpm"],
+                            take=take)
+    source_path(speech.path).write_text(json.dumps(speech.source, indent=2), encoding="utf-8")
     words = aligner.align(speech.path, scene.narration)
     return replace(scene, voice=Voice(rel, round(speech.duration_s, 3), words))
 
