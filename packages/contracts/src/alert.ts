@@ -16,4 +16,8 @@ export interface Alert {
   }[];
   created_at: string;
   delivered_at: string | null;
+  is_strike_freeze?: boolean;
+  actioned_result?: string | null;
+  actioned_at?: string | null;
+  actioned_by?: string | null;
 }

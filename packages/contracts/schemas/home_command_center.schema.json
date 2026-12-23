@@ -1,0 +1,131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contentos/home_command_center",
+  "title": "HomeCommandCenter",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "mode": {
+      "enum": ["demo", "live"]
+    },
+    "generated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "heartbeat": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": ["running", "paused", "frozen"]
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "active_workers": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "mail_path_alive": {
+          "type": "boolean"
+        },
+        "last_mail_check_at": {
+          "anyOf": [
+            { "type": "string", "format": "date-time" },
+            { "type": "null" }
+          ]
+        },
+        "jobs_by_stage": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "required": [
+        "status",
+        "updated_at",
+        "active_workers",
+        "mail_path_alive",
+        "last_mail_check_at",
+        "jobs_by_stage"
+      ]
+    },
+    "spend": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "day_spent_usd": { "type": "number", "minimum": 0 },
+        "day_cap_usd": { "type": "number", "minimum": 0 },
+        "month_spent_usd": { "type": "number", "minimum": 0 },
+        "month_cap_usd": { "type": "number", "minimum": 0 },
+        "costliest_videos": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "video_id": { "type": "string", "format": "uuid" },
+              "title": { "type": "string" },
+              "channel_name": { "type": "string" },
+              "cost_usd": { "type": "number", "minimum": 0 }
+            },
+            "required": ["video_id", "title", "channel_name", "cost_usd"]
+          }
+        }
+      },
+      "required": [
+        "day_spent_usd",
+        "day_cap_usd",
+        "month_spent_usd",
+        "month_cap_usd",
+        "costliest_videos"
+      ]
+    },
+    "rsi_mutations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string" },
+          "channel_id": { "type": "string", "format": "uuid" },
+          "channel_name": { "type": "string" },
+          "param_path": { "type": "string" },
+          "old_value": { "type": "string" },
+          "new_value": { "type": "string" },
+          "reason": { "type": "string" },
+          "status": { "enum": ["applied", "rolled_back"] },
+          "applied_at": { "type": "string", "format": "date-time" },
+          "rolled_back_at": {
+            "anyOf": [
+              { "type": "string", "format": "date-time" },
+              { "type": "null" }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "channel_id",
+          "channel_name",
+          "param_path",
+          "old_value",
+          "new_value",
+          "reason",
+          "status",
+          "applied_at",
+          "rolled_back_at"
+        ]
+      }
+    }
+  },
+  "required": [
+    "mode",
+    "generated_at",
+    "heartbeat",
+    "spend",
+    "rsi_mutations"
+  ]
+}
