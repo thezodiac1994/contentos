@@ -1,0 +1,206 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contentos/scene_manifest",
+  "title": "SceneManifest",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "video_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "kind": {
+      "enum": [
+        "long_form",
+        "derivative_short",
+        "trending_short"
+      ]
+    },
+    "show_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "show_bible_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "fps": {
+      "type": "integer",
+      "enum": [
+        30,
+        60
+      ]
+    },
+    "width": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "height": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "scenes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "scene_no": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "composition_id": {
+            "enum": [
+              "ColdOpen",
+              "ChapterCard",
+              "QuoteReveal",
+              "Outro",
+              "AnimatedChart",
+              "NumberCounter",
+              "ComparisonTable",
+              "RankingLadder",
+              "MapJourney",
+              "Timeline",
+              "RouteTrace",
+              "DiagramBuild",
+              "ProcessSteps",
+              "AnnotatedIllustration",
+              "SplitCompare",
+              "KineticType",
+              "KeyTerm",
+              "CitationStrip",
+              "ShortHook",
+              "ShortCaptionTrack",
+              "ShortPayoff",
+              "ThumbnailA",
+              "ThumbnailB",
+              "ThumbnailC"
+            ]
+          },
+          "start_s": {
+            "type": "number",
+            "minimum": 0
+          },
+          "end_s": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "narration": {
+            "type": "string"
+          },
+          "props": {
+            "type": "object"
+          },
+          "citations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "title": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "url": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "title",
+                "url"
+              ]
+            }
+          },
+          "is_midroll_marker": {
+            "type": "boolean"
+          },
+          "is_sponsor_slot": {
+            "type": "boolean"
+          },
+          "voice": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "audio_path": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "duration_s": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "words": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "word": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "start_s": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "end_s": {
+                          "type": "number",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "word",
+                        "start_s",
+                        "end_s"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "audio_path",
+                  "duration_s",
+                  "words"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "scene_no",
+          "composition_id",
+          "start_s",
+          "end_s",
+          "narration",
+          "props"
+        ]
+      }
+    }
+  },
+  "required": [
+    "schema_version",
+    "video_id",
+    "revision",
+    "kind",
+    "show_id",
+    "show_bible_version",
+    "fps",
+    "width",
+    "height",
+    "scenes"
+  ]
+}

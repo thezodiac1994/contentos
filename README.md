@@ -1,3 +1,3 @@
-# New repo
+# ContentOS
 
-This repo was created by a Cursor cloud agent.
+Milestone 1, first slice: the foundation and the offline quality lab. Setup steps follow in this branch.

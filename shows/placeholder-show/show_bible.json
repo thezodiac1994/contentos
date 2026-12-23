@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "show": {
+    "id": "placeholder-show",
+    "name": "The Zibbleton Almanac (fictional placeholder)",
+    "description": "A made-up show about a made-up town, used only to exercise the pipeline. No niche has been chosen.",
+    "is_placeholder": true
+  },
+  "voice_id": "placeholder-voice-not-a-real-voice",
+  "target_wpm": 150,
+  "palette": {
+    "background": "#101418",
+    "surface": "#1c232b",
+    "text": "#f4f1ea",
+    "muted": "#9aa5b1",
+    "accent": "#ffb000",
+    "accent_alt": "#2ec4b6"
+  },
+  "typography": {
+    "headline_family": "Inter",
+    "body_family": "Inter",
+    "headline_min_px": 96,
+    "body_min_px": 48
+  },
+  "motifs": {
+    "intro": "A paper almanac opens to today's page",
+    "transition": "Page turn",
+    "outro": "The almanac closes"
+  },
+  "persona": {
+    "point_of_view": "A patient local archivist who says what the records show and what they do not.",
+    "banned_phrases": ["delve into", "in today's video", "let's dive in"]
+  },
+  "music_stems": [],
+  "visual_template": {
+    "composition_weights": {
+      "ColdOpen": 1,
+      "Timeline": 3,
+      "MapJourney": 2,
+      "AnimatedChart": 2,
+      "DiagramBuild": 2,
+      "KeyTerm": 1,
+      "Outro": 1
+    },
+    "safe_margin_pct": 5,
+    "max_words_on_screen": 12
+  },
+  "rsi_bounds": {
+    "target_wpm": { "min": 135, "max": 165 },
+    "cut_interval_s": { "min": 3, "max": 6 }
+  }
+}

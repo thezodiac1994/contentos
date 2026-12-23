@@ -1,0 +1,9 @@
+{
+  "name": "contentos",
+  "private": true,
+  "packageManager": "pnpm@10.33.4",
+  "scripts": {
+    "contracts:generate": "node packages/contracts/scripts/generate-ts.mjs",
+    "typecheck": "pnpm -r --if-present typecheck"
+  }
+}
