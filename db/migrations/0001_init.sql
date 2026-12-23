@@ -941,7 +941,7 @@ CREATE FUNCTION claim_video(p_worker text, p_states video_state[], p_ttl interva
 
 -- Supabase exposes public tables over HTTP: deny by default. Workers use the owner or service role.
 DO $$ DECLARE t text; BEGIN
-  FOR t IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' LOOP
+  FOR t IN SELECT tablename FROM pg_tables WHERE schemaname = current_schema() LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
   END LOOP; END $$;
 

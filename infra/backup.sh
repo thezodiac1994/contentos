@@ -11,7 +11,12 @@ mkdir -p "${DEST}"
 
 if [[ -n "${DATABASE_URL:-}" ]]; then
   echo "[backup] Dumping PostgreSQL via DATABASE_URL -> ${DEST}/db.dump"
-  pg_dump --format=custom --no-owner --no-privileges --dbname="${DATABASE_URL}" --file="${DEST}/db.dump"
+  # In a shared database (Supabase), dump only our schemas, so a restore cannot touch another app.
+  SCHEMAS=()
+  if [[ -n "${CONTENTOS_DB_SCHEMA:-}" ]]; then
+    SCHEMAS=(--schema="${CONTENTOS_DB_SCHEMA}" --schema=contentos_meta)
+  fi
+  pg_dump --format=custom --no-owner --no-privileges "${SCHEMAS[@]}" --dbname="${DATABASE_URL}" --file="${DEST}/db.dump"
 else
   COMPOSE_FILE="${COMPOSE_FILE:-$(dirname "$0")/compose.yaml}"
   PG_USER="${POSTGRES_USER:-contentos}"

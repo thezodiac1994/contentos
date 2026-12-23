@@ -26,11 +26,20 @@ echo "[restore] Verifying SHA-256 checksums..."
 (cd "${BACKUP_DIR}" && sha256sum -c SHA256SUMS)
 
 if [[ -n "${DATABASE_URL:-}" ]]; then
+  PREFIX=""
+  if [[ -n "${CONTENTOS_DB_SCHEMA:-}" ]]; then
+    PREFIX="${CONTENTOS_DB_SCHEMA}."
+    # --clean drops whatever the dump holds; refuse one that reaches into another app's tables.
+    if pg_restore --list "${BACKUP_DIR}/db.dump" | grep -qE ' (TABLE|TYPE|FUNCTION|SCHEMA) (- )?public '; then
+      echo "This dump holds public objects; refusing to restore it over a shared database." >&2
+      exit 1
+    fi
+  fi
   echo "[restore] Restoring PostgreSQL via DATABASE_URL..."
   pg_restore --clean --if-exists --no-owner --no-privileges \
     --dbname="${DATABASE_URL}" "${BACKUP_DIR}/db.dump"
   echo "[restore] Verification query:"
-  psql "${DATABASE_URL}" -c "SELECT count(*) AS channels FROM channels; SELECT count(*) AS videos FROM videos;"
+  psql "${DATABASE_URL}" -c "SELECT count(*) AS channels FROM ${PREFIX}channels; SELECT count(*) AS videos FROM ${PREFIX}videos;"
 else
   COMPOSE_FILE="${COMPOSE_FILE:-$(dirname "$0")/compose.yaml}"
   PG_USER="${POSTGRES_USER:-contentos}"
