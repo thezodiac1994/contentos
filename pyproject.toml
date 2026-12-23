@@ -34,3 +34,6 @@ include = ["contentos*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "workers/contentos/ops/tests"]
+
+[tool.vercel]
+entrypoint = "apps.api.vercel_entry:app"

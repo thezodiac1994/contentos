@@ -1,0 +1,22 @@
+# The queue worker alone, for when the database is on Supabase and the web app and API are on Vercel.
+# Set DATABASE_URL (Supabase) and the CONTENTOS_S3_* store in .env, then from the repository root:
+#   docker compose --env-file .env -f infra/compose.worker.yaml up -d --build
+name: contentos-worker
+
+services:
+  worker:
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile.worker
+    restart: unless-stopped
+    env_file: ../.env
+    environment:
+      CONTENTOS_DB_SCHEMA: ${CONTENTOS_DB_SCHEMA:-contentos}
+      CONTENTOS_WORKER_ID: ${CONTENTOS_WORKER_ID:-compose-worker}
+      CONTENTOS_OBJECT_DIR: /data/objects
+    volumes:
+      - objectdata:/data/objects
+      - ../secrets:/app/secrets:ro
+
+volumes:
+  objectdata:
