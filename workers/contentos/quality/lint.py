@@ -19,7 +19,9 @@ def rules(path: Path = WORD_LISTS) -> tuple[str, list[tuple[str, frozenset, str,
     compiled = []
     for name, entry in data["lists"].items():
         surfaces = frozenset(entry.get("surfaces", SURFACES))
-        for term in entry["words"]:
+        words = entry.get("words") or [line for line in (path.parent / entry["words_file"]).read_text().splitlines()
+                                       if line and not line.startswith("#")]
+        for term in words:
             body = r"[\s\-]+".join(re.escape(w) for w in re.split(r"[\s\-]+", term.lower()))
             compiled.append((name, surfaces, term, re.compile(rf"(?<![a-z]){body}(?:s|es|ed|ing)?(?![a-z])")))
     return str(data["version"]), compiled

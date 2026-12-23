@@ -59,17 +59,27 @@ def master_audio(manifest: SceneManifest, voice_dir: Path, work: Path) -> tuple[
     return mastered, mastering.MasterReport(lufs, peak, round(duck_db, 2), round(total, 3))
 
 
+def bundle(out_dir: Path) -> None:
+    """Build the Remotion project once, so many short renders do not rebuild it each time."""
+    subprocess.run(
+        ["pnpm", "exec", "remotion", "bundle", "src/index.ts", f"--out-dir={out_dir.resolve()}", "--log=error"],
+        cwd=REMOTION_DIR, check=True,
+    )
+
+
 def render_video(
-    bible: dict[str, Any], manifest: SceneManifest, out_path: Path, *, concurrency: int = 2
+    bible: dict[str, Any], manifest: SceneManifest, out_path: Path, *, concurrency: int = 2,
+    frames: tuple[int, int] | None = None, serve_url: str = "src/index.ts",
 ) -> float:
-    """Render picture only and return the wall-clock seconds it took."""
+    """Render picture only (all of it, or the inclusive frame range) and return the wall-clock seconds."""
     props = out_path.with_suffix(".props.json")
     props.write_text(json.dumps({"bible": bible, "manifest": manifest.to_dict()}), encoding="utf-8")
     composition = "Short" if manifest.height > manifest.width else "LongForm"
     started = time.monotonic()
     subprocess.run(
-        ["pnpm", "exec", "remotion", "render", "src/index.ts", composition, str(out_path.resolve()),
-         f"--props={props.resolve()}", "--muted", f"--concurrency={concurrency}", "--log=error"],
+        ["pnpm", "exec", "remotion", "render", serve_url, composition, str(out_path.resolve()),
+         f"--props={props.resolve()}", "--muted", f"--concurrency={concurrency}", "--log=error",
+         *([f"--frames={frames[0]}-{frames[1]}"] if frames else [])],
         cwd=REMOTION_DIR, check=True,
     )
     return time.monotonic() - started

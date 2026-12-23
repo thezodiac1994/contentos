@@ -334,17 +334,21 @@ class PostgresOpsBackend:
                         machine.retry(conn, video_id)
                         result_label = "Approved (Studio checked)"
                     elif breaker == "spend_cap":
+                        # The hold reason starts with the cap that tripped: "video cap", "day cap" or "month cap".
+                        video = conn.execute(
+                            "SELECT kind, hold_reason FROM videos WHERE id = %s", (video_id,)
+                        ).fetchone()
+                        period = (video["hold_reason"] or "").split(" ", 1)[0]
+                        if period not in ("video", "day", "month"):
+                            raise ValueError(f"Cannot tell which cap to raise: {video['hold_reason']}")
                         with conn.transaction():
                             conn.execute(
                                 """
                                 UPDATE spend_caps
-                                   SET cap_usd = cap_usd + CASE period
-                                     WHEN 'video' THEN 2.00
-                                     WHEN 'day' THEN 5.00
-                                     ELSE 25.00
-                                   END
-                                 WHERE period = 'video' AND channel_id IS NULL
-                                """
+                                   SET cap_usd = cap_usd + %s
+                                 WHERE period = %s AND channel_id IS NULL AND (kind IS NULL OR kind = %s)
+                                """,
+                                ({"video": 2, "day": 5, "month": 25}[period], period, video["kind"]),
                             )
                         machine.retry(conn, video_id)
                         result_label = "Approved (one-time raise)"

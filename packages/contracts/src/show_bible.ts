@@ -39,6 +39,10 @@ export interface ShowBible {
     role: "bed" | "sting";
   }[];
   visual_template: {
+    /**
+     * The show's look. Without it the renderer infers one from composition_weights.
+     */
+    style?: "plain" | "blueprint" | "atlas";
     composition_weights: {
       [k: string]: number;
     };

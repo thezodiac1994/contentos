@@ -117,7 +117,7 @@ def _advance_video_to_state(conn: psycopg.Connection, video_id, target_state: st
 
 @pytest.fixture()
 def pg_db_url():
-    base = "postgresql:///postgres"
+    base = db.database_url()
     name = f"test_ops_{uuid4().hex[:8]}"
     with psycopg.connect(base, autocommit=True) as admin:
         admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))

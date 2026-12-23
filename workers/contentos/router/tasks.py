@@ -55,8 +55,12 @@ TASKS = {
         TaskSpec("scene_script", "tier2", 24000,
                  "Write the scene-by-scene script with a thesis. Use only the listed compositions and their props. "
                  "Cite sources by their URL from the input, and cite at least five different ones. Include at least "
-                 "one chart, map or calculation. Deliver on the title's promise within 15 seconds."
+                 "one chart, map or calculation. Deliver on the title's promise within 15 seconds. Give a scene sfx cues "
+                 "(chime or whoosh, at_s from its start) only where a sound helps: usually one at a scene change."
                  + _WRITER + _JSON, gemini_allowed=True, effort="medium"),
+        TaskSpec("short_lines", "tier1", 4000,
+                 "Write the new opening line and the closing line of a Short cut from the episode: each with an "
+                 "on-screen title of at most six words and one spoken sentence." + _WRITER + _JSON),
         TaskSpec("candidate_openings", "tier2", 8000,
                  "Write script openings of 60 to 90 words for a documentary channel, for a person to judge. "
                  "Follow the input: make the requested number strong, and the rest subtly flawed in the way you "

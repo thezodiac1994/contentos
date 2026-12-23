@@ -187,6 +187,10 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "style": {
+          "enum": ["plain", "blueprint", "atlas"],
+          "description": "The show's look. Without it the renderer infers one from composition_weights."
+        },
         "composition_weights": {
           "type": "object",
           "additionalProperties": {

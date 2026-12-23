@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 from datetime import datetime, timezone
 
@@ -79,6 +80,9 @@ def deliver_pending_alerts(
     return delivered
 
 
+log = logging.getLogger("contentos.ops")
+
+
 class AlertOutboxWorker:
     """Background sweeper polling `alert_events` for undelivered holds."""
 
@@ -116,5 +120,5 @@ class AlertOutboxWorker:
                 with db.connect(self._db_url) as conn:
                     deliver_pending_alerts(conn, self._service, self._chat_id)
             except Exception:
-                pass
+                log.exception("alert delivery failed; will retry")
             self._stop.wait(self._poll_interval_s)

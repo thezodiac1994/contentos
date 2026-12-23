@@ -6,7 +6,7 @@ from __future__ import annotations
 from enum import Enum
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, confloat, constr
+from pydantic import AwareDatetime, BaseModel, ConfigDict, confloat, conint, constr
 
 
 class Kind(Enum):
@@ -63,6 +63,12 @@ class Privacy(Enum):
     private = 'private'
 
 
+class SoakEvidenceLevel(Enum):
+    api_only = 'api_only'
+    api_and_mailbox = 'api_and_mailbox'
+    human_attested = 'human_attested'
+
+
 class VideoStatus(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
@@ -80,3 +86,9 @@ class VideoStatus(BaseModel):
     publish_slot_at: AwareDatetime | None
     updated_at: AwareDatetime
     cost_usd: confloat(ge=0.0)
+    duration_sec: conint(ge=0) | None = None
+    preview_url: str | None = None
+    poster_url: str | None = None
+    soak_evidence_level: SoakEvidenceLevel | None = None
+    soak_signal_label: str | None = None
+    soak_ends_at: AwareDatetime | None = None

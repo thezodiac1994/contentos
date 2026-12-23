@@ -55,3 +55,7 @@ class Alert(BaseModel):
     actions: list[Action]
     created_at: AwareDatetime
     delivered_at: AwareDatetime | None
+    is_strike_freeze: bool | None = None
+    actioned_result: str | None = None
+    actioned_at: AwareDatetime | None = None
+    actioned_by: str | None = None

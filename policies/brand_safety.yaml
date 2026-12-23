@@ -2,8 +2,10 @@
 # `surfaces` limits a list to where YouTube's advertiser rules bite hardest: these shows report accidents
 # and disasters, so plain words about death are allowed in narration but not on titles or thumbnails.
 # Whole words only, case-insensitive; simple endings (s, es, ed, ing) are matched too.
-version: "2026-12-22"
+version: "2026-12-23"
 lists:
+  slurs:
+    words_file: slurs.txt
   profanity:
     words: [fuck, fucking, motherfucker, shit, bullshit, bitch, bastard, asshole, dick, piss, crap, damn, goddamn, cunt, whore, slut]
   graphic:

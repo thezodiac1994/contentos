@@ -124,4 +124,160 @@ export interface SceneProps {
      */
     lines: [string, ...string[]];
   };
+  RouteTrace?: {
+    title?: string;
+    places: {
+      name: string;
+      /**
+       * @minItems 2
+       * @maxItems 2
+       */
+      at: [number, number];
+      side?: "left" | "right" | "top" | "bottom";
+    }[];
+    routes: {
+      /**
+       * @minItems 2
+       */
+      points: [[number, number], [number, number], ...[number, number][]];
+      style?: "primary" | "ghost";
+      /**
+       * @minItems 2
+       * @maxItems 2
+       */
+      draw?: [number, number];
+    }[];
+    /**
+     * @minItems 1
+     */
+    camera: [
+      {
+        t: number;
+        /**
+         * @minItems 2
+         * @maxItems 2
+         */
+        center: [number, number];
+        span: number;
+      },
+      ...{
+        t: number;
+        /**
+         * @minItems 2
+         * @maxItems 2
+         */
+        center: [number, number];
+        span: number;
+      }[]
+    ];
+    highlight?: string[];
+    stat?: {
+      value: number;
+      unit: string;
+    };
+  };
+  AnnotatedIllustration?: {
+    title?: string;
+    /**
+     * @minItems 2
+     * @maxItems 2
+     */
+    view: [number, number];
+    /**
+     * @minItems 1
+     */
+    strokes: [
+      {
+        d: string;
+        kind?: "line" | "thin" | "accent" | "fill" | "water";
+        /**
+         * @minItems 2
+         * @maxItems 2
+         */
+        draw: [number, number];
+        move?: {
+          dy: number;
+          /**
+           * @minItems 2
+           * @maxItems 2
+           */
+          window: [number, number];
+        };
+      },
+      ...{
+        d: string;
+        kind?: "line" | "thin" | "accent" | "fill" | "water";
+        /**
+         * @minItems 2
+         * @maxItems 2
+         */
+        draw: [number, number];
+        move?: {
+          dy: number;
+          /**
+           * @minItems 2
+           * @maxItems 2
+           */
+          window: [number, number];
+        };
+      }[]
+    ];
+    callouts?: {
+      text: string;
+      /**
+       * @minItems 2
+       * @maxItems 2
+       */
+      anchor: [number, number];
+      /**
+       * @minItems 2
+       * @maxItems 2
+       */
+      label: [number, number];
+      at_t: number;
+      move?: {
+        dy: number;
+        /**
+         * @minItems 2
+         * @maxItems 2
+         */
+        window: [number, number];
+      };
+    }[];
+    readouts?: {
+      label: string;
+      unit: string;
+      from: number;
+      to: number;
+      decimals?: number;
+      /**
+       * @minItems 2
+       * @maxItems 2
+       */
+      window: [number, number];
+    }[];
+    /**
+     * @minItems 1
+     */
+    camera?: [
+      {
+        t: number;
+        /**
+         * @minItems 2
+         * @maxItems 2
+         */
+        center: [number, number];
+        zoom: number;
+      },
+      ...{
+        t: number;
+        /**
+         * @minItems 2
+         * @maxItems 2
+         */
+        center: [number, number];
+        zoom: number;
+      }[]
+    ];
+  };
 }

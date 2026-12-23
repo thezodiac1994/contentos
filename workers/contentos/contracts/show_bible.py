@@ -6,7 +6,7 @@ from __future__ import annotations
 from enum import Enum
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, confloat, conint, constr
+from pydantic import BaseModel, ConfigDict, Field, confloat, conint, constr
 
 
 class Show(BaseModel):
@@ -72,9 +72,19 @@ class MusicStem(BaseModel):
     role: Role
 
 
+class Style(Enum):
+    plain = 'plain'
+    blueprint = 'blueprint'
+    atlas = 'atlas'
+
+
 class VisualTemplate(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
+    )
+    style: Style | None = Field(
+        None,
+        description="The show's look. Without it the renderer infers one from composition_weights.",
     )
     composition_weights: dict[
         Literal[

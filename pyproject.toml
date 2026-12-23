@@ -28,4 +28,4 @@ where = ["workers", "apps/api"]
 include = ["contentos*"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "workers/contentos/ops/tests"]

@@ -1,6 +1,7 @@
 """Non-blocking state machine (spec section 5). The database decides which moves are legal."""
 from __future__ import annotations
 
+import logging
 import threading
 from collections.abc import Callable
 from contextlib import contextmanager
@@ -15,6 +16,7 @@ from contentos.db import connect
 from contentos.router.providers import ProviderRejected, ProviderUncertain, ProviderUnavailable
 from contentos.router.router import InvalidModelOutput, ModelRouter, SpendCapExceeded, digest
 
+log = logging.getLogger("contentos.pipeline")
 MAX_ATTEMPTS = 5
 RETRY_DELAYS_S = [30, 120, 600, 1800, 3600]
 
@@ -29,6 +31,10 @@ class QualityFloor(Exception):
 
 class BrandSafetyBlock(Exception):
     """Breaker 2: the linter still fails after every rewrite."""
+
+
+class ProvenanceError(Exception):
+    """Breaker 1: an asset has no ledger row, or its row is not verified."""
 
 
 class LeaseLost(Exception):
@@ -130,7 +136,7 @@ class Worker:
             return None
         self.conn.execute("SELECT set_config('contentos.actor', %s, false)", (self.id,))
         ctx = Context(self.conn, video, self.router, self.id, self.ttl)
-        delay: int | None = None
+        self._delay = 0
         try:
             with heartbeat(self.heartbeat_url, video["id"], self.id, self.ttl, self.heartbeat_s):
                 advance = self.handlers[video["state"]](ctx)
@@ -138,6 +144,8 @@ class Worker:
             return advance.to_state
         except SpendCapExceeded as e:
             return self._hold(video, "spend_cap", str(e))
+        except ProvenanceError as e:
+            return self._hold(video, "provenance", str(e))
         except BrandSafetyBlock as e:
             return self._hold(video, "brand_safety_or_claim", str(e))
         except ProviderRejected as e:
@@ -146,22 +154,29 @@ class Worker:
         except (QualityFloor, InvalidModelOutput) as e:
             return self._hold(video, "quality_floor", str(e))
         except (TransientError, ProviderUnavailable, ProviderUncertain) as e:
-            attempt = self._count_retry(video)
-            if attempt >= MAX_ATTEMPTS:
-                return self._hold(video, "quality_floor", f"retries ran out: {e}")
-            delay = RETRY_DELAYS_S[attempt - 1]
-            return "retry_later"
+            return self._back_off(video, e)
         except psycopg.Error as e:
             if e.sqlstate == "CO002":
                 return self._hold(video, "provenance", e.diag.message_primary)
             raise
         except LeaseLost:
             return "lease_lost"
+        except Exception as e:
+            # One broken job (a failed render, a missing file) must not take the worker down with it.
+            log.exception("video %s failed in %s", video["id"], video["state"])
+            return self._back_off(video, e)
         finally:
             # A backoff keeps the expiry in the future so claim_video skips the video until then.
             self.conn.execute(
                 "UPDATE videos SET lease_owner = NULL, lease_expires_at = now() + make_interval(secs => %s) "
-                "WHERE id = %s AND lease_owner = %s", (delay or 0, video["id"], self.id))
+                "WHERE id = %s AND lease_owner = %s", (self._delay, video["id"], self.id))
+
+    def _back_off(self, video: dict, error: Exception) -> str:
+        attempt = self._count_retry(video)
+        if attempt >= MAX_ATTEMPTS:
+            return self._hold(video, "quality_floor", f"retries ran out: {error}")
+        self._delay = RETRY_DELAYS_S[attempt - 1]
+        return "retry_later"
 
     def _transition(self, video: dict, advance: Advance) -> None:
         columns = {"state": advance.to_state, **advance.updates}
@@ -204,5 +219,6 @@ def retry(conn: psycopg.Connection, video_id) -> None:
                              (video_id,)).fetchone()
         conn.execute("DELETE FROM job_steps WHERE video_id = %s AND (step LIKE 'retry:%%' OR status <> 'succeeded')",
                      (video_id,))
+        conn.execute("DELETE FROM render_jobs WHERE video_id = %s AND status <> 'succeeded'", (video_id,))
         if video["state"] in GENERATOR_FOR:
             conn.execute("UPDATE videos SET state = %s WHERE id = %s", (GENERATOR_FOR[video["state"]], video_id))

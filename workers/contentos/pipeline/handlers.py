@@ -24,7 +24,7 @@ SCRIPT_MARK = 78
 HOOK_MARK, PROMISE_BY_S = 80, 15
 TARGET_MINUTES = 10
 SCRIPT_WEIGHTS = {"hook": 0.25, "pacing": 0.20, "insight": 0.25, "tv_readability": 0.15, "citations": 0.15}
-CALCULATIONS = {"AnimatedChart", "NumberCounter", "ComparisonTable", "MapJourney"}
+CALCULATIONS = {"AnimatedChart", "NumberCounter", "ComparisonTable", "MapJourney", "RouteTrace"}
 FAMILIES = {
     "story": ("ColdOpen", "ChapterCard", "QuoteReveal", "Outro"),
     "data": ("AnimatedChart", "NumberCounter", "ComparisonTable", "RankingLadder"),
@@ -36,7 +36,8 @@ FAMILIES = {
 FAMILY = {composition: family for family, members in FAMILIES.items() for composition in members}
 LongFormComposition = Literal[
     "ColdOpen", "ChapterCard", "QuoteReveal", "Outro", "AnimatedChart", "NumberCounter", "ComparisonTable",
-    "Timeline", "ProcessSteps", "DiagramBuild", "MapJourney", "KeyTerm", "KineticType"]
+    "Timeline", "ProcessSteps", "DiagramBuild", "MapJourney", "KeyTerm", "KineticType", "RouteTrace",
+    "AnnotatedIllustration"]
 
 
 class Concept(BaseModel):
@@ -56,12 +57,20 @@ class Concepts(BaseModel):
     concepts: list[Concept] = Field(min_length=3, max_length=3)
 
 
+class Sfx(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: Literal["chime", "whoosh"]
+    at_s: float = Field(ge=0, le=60)
+
+
 class DraftScene(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     composition_id: LongFormComposition
     narration: str = Field(min_length=1)
     props: dict
+    sfx: list[Sfx] | None = Field(default=None, description="sound effects, at_s from the start of this scene")
     citations: list[Annotated[str, Field(min_length=1)]] = Field(default=[], description="source URLs copied from the input")
 
     @model_validator(mode="after")
@@ -136,8 +145,9 @@ def _block_on_lint(ctx: Context, position: tuple[int, int], found: list[dict], l
 class Pipeline:
     """The handlers plus the things tests replace: the embedder, and where files go."""
 
-    def __init__(self, embed: originality.Embedder = originality.minilm, gold_root: Path | None = None):
-        self.embed, self.gold_root = embed, gold_root
+    def __init__(self, embed: originality.Embedder = originality.minilm, gold_root: Path | None = None,
+                 target_minutes: float = TARGET_MINUTES):
+        self.embed, self.gold_root, self.target_minutes = embed, gold_root, target_minutes
 
     def handlers(self) -> dict:
         return {"queued": lambda ctx: Advance("packaging"), "packaging": self.packaging,
@@ -252,8 +262,9 @@ class Pipeline:
                      "composition_weights": bible["visual_template"]["composition_weights"],
                      "max_words_on_screen": bible["visual_template"]["max_words_on_screen"]},
             "topic": topic["headline"], "sources": list(topic["sources"].values()),
-            "promise": dict(chosen), "compositions": {c: FAMILY[c] for c in allowed},
-            "target_words": bible["target_wpm"] * TARGET_MINUTES,
+            "promise": dict(chosen),
+            "compositions": {c: {"family": FAMILY[c], "props": manifest.props_schemas()[c]} for c in allowed},
+            "target_words": round(bible["target_wpm"] * self.target_minutes),
             "faults": _faults(ctx, "script", position), "previous_draft": previous, "revision": revision,
         }
         draft = ctx.router.run("scene_script", payload, output=Draft, video_id=video_id,
@@ -267,10 +278,11 @@ class Pipeline:
                               "url": u} for u in scene.citations]
                 ctx.conn.execute(
                     "INSERT INTO scenes (video_id, revision, scene_no, start_s, end_s, narration, composition_id, "
-                    "props, citations) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) "
+                    "props, citations, sfx) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
                     "ON CONFLICT (video_id, revision, scene_no) DO NOTHING",
                     (video_id, revision, number, round(clock, 2), round(end, 2), scene.narration,
-                     scene.composition_id, Jsonb(scene.props), Jsonb(citations)))
+                     scene.composition_id, Jsonb(scene.props), Jsonb(citations),
+                     None if scene.sfx is None else Jsonb([c.model_dump() for c in scene.sfx])))
                 clock = end
         ctx.step("thesis", {"revision": revision}, lambda: {"thesis": draft.thesis})
         return Advance("script_critique")
@@ -287,7 +299,8 @@ class Pipeline:
             (video_id,)).fetchone()
 
         found = [{**hit, "scene": s["scene_no"]} for s in scenes
-                 for surface, words in (("narration", s["narration"]), ("on_screen", _screen_text(s["props"])))
+                 for surface, words in (("narration", s["narration"]),
+                                        ("on_screen", " ".join(manifest.visible_text(s["composition_id"], s["props"]))))
                  for hit in lint.hits(words, surface)]
         if found:
             _block_on_lint(ctx, position, found, "script", SCRIPT_MARK)
@@ -352,7 +365,7 @@ class Pipeline:
             broken.append(f"uses {len(families)} composition families; at least {MIN_FAMILIES} are needed")
         limit = bible["visual_template"]["max_words_on_screen"]
         broken += [f"scene {s['scene_no']} puts more than {limit} words on screen"
-                   for s in scenes if manifest.words_on_screen(s["props"]) > limit]
+                   for s in scenes if manifest.words_on_screen(s["composition_id"], s["props"]) > limit]
         broken += [f"uses the show's banned phrase {p!r}"
                    for p in bible["persona"]["banned_phrases"] if p.lower() in script.lower()]
         previous = ctx.conn.execute(
@@ -388,10 +401,3 @@ class Pipeline:
             limit = text.percentile([text.tells(h, banned)["score"] for h in humans], NATURALNESS_PERCENTILE)
         return text.tells(script, banned), limit, humans
 
-
-def _screen_text(props) -> str:
-    if isinstance(props, dict):
-        props = list(props.values())
-    if isinstance(props, list):
-        return " ".join(_screen_text(v) for v in props)
-    return str(props)

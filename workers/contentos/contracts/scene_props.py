@@ -3,7 +3,18 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, Field, RootModel, conint, constr
+from enum import Enum
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PositiveFloat,
+    RootModel,
+    confloat,
+    conint,
+    constr,
+)
 
 
 class ColdOpen(BaseModel):
@@ -174,6 +185,155 @@ class KineticType(BaseModel):
     lines: list[Line] = Field(..., min_length=1)
 
 
+class Side(Enum):
+    left = 'left'
+    right = 'right'
+    top = 'top'
+    bottom = 'bottom'
+
+
+class Place(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    name: constr(min_length=1)
+    at: list[float] = Field(..., max_length=2, min_length=2)
+    side: Side | None = None
+
+
+class Point(RootModel[list[float]]):
+    root: list[float] = Field(..., max_length=2, min_length=2)
+
+
+class Style(Enum):
+    primary = 'primary'
+    ghost = 'ghost'
+
+
+class DrawItem(RootModel[confloat(ge=0.0, le=1.0)]):
+    root: confloat(ge=0.0, le=1.0)
+
+
+class Route(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    points: list[Point] = Field(..., min_length=2)
+    style: Style | None = None
+    draw: list[DrawItem] | None = Field(None, max_length=2, min_length=2)
+
+
+class CameraItem(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    t: confloat(ge=0.0, le=1.0)
+    center: list[float] = Field(..., max_length=2, min_length=2)
+    span: PositiveFloat
+
+
+class Stat(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    value: float
+    unit: constr(min_length=1)
+
+
+class RouteTrace(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    title: constr(min_length=1) | None = None
+    places: list[Place]
+    routes: list[Route]
+    camera: list[CameraItem] = Field(..., min_length=1)
+    highlight: list[constr(min_length=1)] | None = None
+    stat: Stat | None = None
+
+
+class Kind(Enum):
+    line = 'line'
+    thin = 'thin'
+    accent = 'accent'
+    fill = 'fill'
+    water = 'water'
+
+
+class WindowItem(RootModel[confloat(ge=0.0, le=1.0)]):
+    root: confloat(ge=0.0, le=1.0)
+
+
+class Move(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    dy: float
+    window: list[WindowItem] = Field(..., max_length=2, min_length=2)
+
+
+class Stroke(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    d: constr(min_length=1)
+    kind: Kind | None = None
+    draw: list[DrawItem] = Field(..., max_length=2, min_length=2)
+    move: Move | None = None
+
+
+class Move1(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    dy: float
+    window: list[WindowItem] = Field(..., max_length=2, min_length=2)
+
+
+class Callout(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    text: constr(min_length=1)
+    anchor: list[float] = Field(..., max_length=2, min_length=2)
+    label: list[float] = Field(..., max_length=2, min_length=2)
+    at_t: confloat(ge=0.0, le=0.85)
+    move: Move1 | None = None
+
+
+class Readout(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    label: constr(min_length=1)
+    unit: constr(min_length=1)
+    from_: confloat(ge=0.0) = Field(..., alias='from')
+    to: confloat(ge=0.0)
+    decimals: conint(ge=0) | None = None
+    window: list[WindowItem] = Field(..., max_length=2, min_length=2)
+
+
+class CameraItem1(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    t: confloat(ge=0.0, le=1.0)
+    center: list[float] = Field(..., max_length=2, min_length=2)
+    zoom: PositiveFloat
+
+
+class AnnotatedIllustration(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    title: constr(min_length=1) | None = None
+    view: list[float] = Field(..., max_length=2, min_length=2)
+    strokes: list[Stroke] = Field(..., min_length=1)
+    callouts: list[Callout] | None = None
+    readouts: list[Readout] | None = None
+    camera: list[CameraItem1] | None = Field(None, min_length=1)
+
+
 class SceneProps(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
@@ -193,3 +353,7 @@ class SceneProps(BaseModel):
     MapJourney_1: MapJourney | None = Field(None, alias='MapJourney')
     KeyTerm_1: KeyTerm | None = Field(None, alias='KeyTerm')
     KineticType_1: KineticType | None = Field(None, alias='KineticType')
+    RouteTrace_1: RouteTrace | None = Field(None, alias='RouteTrace')
+    AnnotatedIllustration_1: AnnotatedIllustration | None = Field(
+        None, alias='AnnotatedIllustration'
+    )
