@@ -178,6 +178,30 @@
                 "type": "null"
               }
             ]
+          },
+          "sfx": {
+            "type": "array",
+            "description": "Sound-effect cues for this scene, timed from the scene's start.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "enum": [
+                    "chime",
+                    "whoosh"
+                  ]
+                },
+                "at_s": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "name",
+                "at_s"
+              ]
+            }
           }
         },
         "required": [

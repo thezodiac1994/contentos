@@ -17,11 +17,23 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ValidationError
 
 from contentos.db import ROOT
-from contentos.router.providers import Completion, ModelRequest, Provider, ProviderUnavailable
-from contentos.router.tasks import TASKS, TIER_MODELS, TaskSpec
+from contentos.router.providers import Completion, ModelRequest, Provider, ProviderRejected, ProviderUnavailable
+from contentos.router.tasks import TASKS, TaskSpec
 
 T = TypeVar("T", bound=BaseModel)
 PRICE_BOOK = Path(os.environ.get("CONTENTOS_PRICE_BOOK", ROOT / "policies" / "price_book.yaml"))
+PROFILES = ROOT / "policies" / "profiles.yaml"
+# Tokens a provider adds around the request (tool and format instructions).
+OVERHEAD_TOKENS = 1_000
+SEARCH_CONTENT_TOKENS = 20_000
+
+
+def load_profile(name: str | None = None) -> dict:
+    name = name or os.environ.get("CONTENTOS_PROFILE", "dev")
+    profiles = yaml.safe_load(PROFILES.read_text())
+    if name not in profiles:
+        raise ValueError(f"unknown profile {name!r}; choose one of {', '.join(profiles)}")
+    return profiles[name]
 
 
 class SpendCapExceeded(Exception):
@@ -47,38 +59,47 @@ class PriceBook:
         data = yaml.safe_load(path.read_text())
         return cls(data["version"], data["models"], Decimal(str(data["web_search_per_call"])))
 
-    def _rate(self, model: str, key: str) -> Decimal:
-        return Decimal(str(self.models[model][key])) / 1_000_000
+    def _rate(self, model: str, key: str, prompt_tokens: int) -> Decimal:
+        entry = self.models[model]
+        long = entry.get("long_prompt")
+        if long and prompt_tokens > long["over_tokens"]:
+            entry = long
+        return Decimal(str(entry[key])) / 1_000_000
+
+    def cost(self, model: str, *, input_tokens: int = 0, output_tokens: int = 0, cached_tokens: int = 0,
+             cache_write_tokens: int = 0, searches: int = 0) -> Decimal:
+        prompt = input_tokens + cached_tokens + cache_write_tokens
+        return (input_tokens * self._rate(model, "input_per_mtok", prompt)
+                + cached_tokens * self._rate(model, "cache_read_per_mtok", prompt)
+                + cache_write_tokens * self._rate(model, "cache_write_per_mtok", prompt)
+                + output_tokens * self._rate(model, "output_per_mtok", prompt)
+                + searches * self.search_usd)
 
     def worst_case(self, request: ModelRequest) -> Decimal:
         # A token is at least one byte, so byte length bounds the token count from above.
-        prompt = len((request.system + request.prompt).encode())
+        fresh = (len((request.system + request.prompt).encode()) + OVERHEAD_TOKENS
+                 + request.max_searches * SEARCH_CONTENT_TOKENS)
         prefix = len(request.prefix.encode())
-        # Search results enter the input; allow a generous block per search.
-        prompt += request.max_searches * 10_000
-        return (prompt * self._rate(request.model, "input_per_mtok")
-                + prefix * max(self._rate(request.model, "cache_write_per_mtok"),
-                               self._rate(request.model, "input_per_mtok"))
-                + request.max_output_tokens * self._rate(request.model, "output_per_mtok")
-                + request.max_searches * self.search_usd)
+        return self.cost(request.model, input_tokens=fresh, cache_write_tokens=prefix,
+                         output_tokens=request.max_output_tokens, searches=request.max_searches)
 
     def actual(self, model: str, c: Completion) -> Decimal:
-        return (c.input_tokens * self._rate(model, "input_per_mtok")
-                + c.cached_tokens * self._rate(model, "cache_read_per_mtok")
-                + c.cache_write_tokens * self._rate(model, "cache_write_per_mtok")
-                + c.output_tokens * self._rate(model, "output_per_mtok")
-                + c.searches * self.search_usd)
+        return self.cost(model, input_tokens=c.input_tokens, output_tokens=c.output_tokens,
+                         cached_tokens=c.cached_tokens, cache_write_tokens=c.cache_write_tokens, searches=c.searches)
 
 
 class ModelRouter:
     """`providers` maps a price-book provider name (e.g. "anthropic") to its adapter."""
 
     def __init__(self, conn: psycopg.Connection, providers: dict[str, Provider], prices: PriceBook | None = None,
-                 tier_models: dict[str, list[str]] | None = None):
+                 tier_models: dict[str, list[str]] | None = None, run_budget_usd: Decimal | None = None):
         self.conn = conn
         self.providers = providers
         self.prices = prices or PriceBook.load()
-        self.tier_models = tier_models or TIER_MODELS
+        self.tier_models = tier_models or load_profile()["tiers"]
+        # An optional ceiling for this router object, on top of the caps in the database.
+        self.run_budget_usd = run_budget_usd
+        self.run_spent_usd = Decimal(0)
 
     def models_for(self, task: str) -> list[str]:
         return [m for m in self.tier_models[TASKS[task].tier]
@@ -116,15 +137,17 @@ class ModelRouter:
                 return result
 
         prompt = json.dumps(data, sort_keys=True, ensure_ascii=False)
-        text = self._call(spec, models, prompt, prefix, video_id, step, input_hash)
+        system = system_prompt(spec, output)
+        text = self._call(spec, system, models, prompt, prefix, video_id, step, input_hash)
         try:
-            result = output.model_validate_json(_strip_fences(text))
+            result = output.model_validate_json(_json_part(text))
         except ValidationError as first:
             repair = TASKS["json_repair"]
             fix = json.dumps({"schema": output.model_json_schema(), "text": text, "errors": str(first)})
-            text = self._call(repair, self.models_for(repair.name), fix, "", video_id, f"{step}:repair", input_hash)
+            text = self._call(repair, system_prompt(repair, output), self.models_for(repair.name), fix, "", video_id,
+                              f"{step}:repair", input_hash)
             try:
-                result = output.model_validate_json(_strip_fences(text))
+                result = output.model_validate_json(_json_part(text))
             except ValidationError as second:
                 raise InvalidModelOutput(f"{task}: output still invalid after one repair: {second}") from second
         self._store(video_id, step, input_hash, result)
@@ -156,30 +179,45 @@ class ModelRouter:
                               (base,)).fetchone()["n"]
         return f"{base}{n + 1}"
 
-    def _call(self, spec: TaskSpec, models: list[str], prompt: str, prefix: str, video_id, step: str,
+    def _call(self, spec: TaskSpec, system: str, models: list[str], prompt: str, prefix: str, video_id, step: str,
               input_hash: str) -> str:
         outage: Exception | None = None
         for model in models:
             provider = self.provider_for(model)
-            request = ModelRequest(spec.name, model, spec.system, prefix, prompt, spec.max_output_tokens,
-                                   spec.max_searches)
+            request = ModelRequest(spec.name, model, system, prefix, prompt, spec.max_output_tokens,
+                                   spec.max_searches, spec.effort)
+            worst = self.prices.worst_case(request)
+            if self.run_budget_usd is not None and self.run_spent_usd + worst > self.run_budget_usd:
+                raise SpendCapExceeded(f"run cap ${self.run_budget_usd} would be exceeded "
+                                       f"(used ${self.run_spent_usd:.4f}, next call up to ${worst:.4f})")
             ledger_id = self._reserve(self._next_key(video_id, step, input_hash), video_id, spec.tier,
-                                      self.prices.models[model]["provider"], model, step,
-                                      self.prices.worst_case(request))
+                                      self.prices.models[model]["provider"], model, step, worst)
+            self.run_spent_usd += worst
             try:
                 c = provider.complete(request)
             except ProviderUnavailable as e:
-                self.conn.execute("UPDATE token_ledger SET status = 'released' WHERE id = %s", (ledger_id,))
+                self._release(ledger_id, worst)
                 outage = e
                 continue
+            except ProviderRejected:
+                self._release(ledger_id, worst)
+                raise
             # Any other exception leaves the reservation counted: the provider may have billed it.
+            actual = self.prices.actual(model, c)
+            self.run_spent_usd += actual - worst
             self.conn.execute(
                 "UPDATE token_ledger SET status = 'settled', actual_usd = %s, input_tokens = %s, "
                 "cached_tokens = %s, cache_write_tokens = %s, output_tokens = %s WHERE id = %s",
-                (self.prices.actual(model, c), c.input_tokens, c.cached_tokens, c.cache_write_tokens,
+                (actual, c.input_tokens, c.cached_tokens, c.cache_write_tokens,
                  c.output_tokens, ledger_id))
+            if c.refused:
+                raise InvalidModelOutput(f"{spec.name}: the model refused")
             return c.text
         raise ProviderUnavailable(f"{spec.name}: every provider is unavailable") from outage
+
+    def _release(self, ledger_id, worst: Decimal) -> None:
+        self.conn.execute("UPDATE token_ledger SET status = 'released' WHERE id = %s", (ledger_id,))
+        self.run_spent_usd -= worst
 
     def _gemini(self, spec: TaskSpec, output: type[T], input_hash: str, video_id, topic_id) -> T | None:
         """Use a packet that has already arrived. Never waits."""
@@ -204,8 +242,12 @@ class ModelRouter:
         return result
 
 
-def _strip_fences(text: str) -> str:
-    text = text.strip()
-    if text.startswith("```"):
-        text = text.split("\n", 1)[-1].rsplit("```", 1)[0]
-    return text
+def system_prompt(spec: TaskSpec, output: type[BaseModel]) -> str:
+    schema = json.dumps(output.model_json_schema(), separators=(",", ":"))
+    return f"{spec.system}\nThe JSON must match this JSON Schema:\n{schema}"
+
+
+def _json_part(text: str) -> str:
+    """Drop code fences or prose around the object; validation still decides whether it is right."""
+    start, end = text.find("{"), text.rfind("}")
+    return text[start:end + 1] if 0 <= start < end else text.strip()

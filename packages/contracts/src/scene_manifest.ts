@@ -62,6 +62,13 @@ export interface SceneManifest {
           end_s: number;
         }[];
       } | null;
+      /**
+       * Sound-effect cues for this scene, timed from the scene's start.
+       */
+      sfx?: {
+        name: "chime" | "whoosh";
+        at_s: number;
+      }[];
     },
     ...{
       scene_no: number;
@@ -111,6 +118,13 @@ export interface SceneManifest {
           end_s: number;
         }[];
       } | null;
+      /**
+       * Sound-effect cues for this scene, timed from the scene's start.
+       */
+      sfx?: {
+        name: "chime" | "whoosh";
+        at_s: number;
+      }[];
     }[]
   ];
 }

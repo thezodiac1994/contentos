@@ -1,7 +1,7 @@
 # ContentOS
 
-Milestone 1, first slice: the foundation and the offline quality lab. Nothing here calls a paid API,
-talks to YouTube or deploys anything. The spec is `ARCHITECTURE.md` in the project library.
+Milestone 1: the foundation, the offline quality lab, and the packaging and script steps. Nothing calls a
+paid API unless you put a key in the environment; nothing talks to YouTube or deploys anything. The spec is `ARCHITECTURE.md` in the project library.
 
 ## Layout
 
@@ -9,12 +9,12 @@ talks to YouTube or deploys anything. The spec is `ARCHITECTURE.md` in the proje
 |---|---|
 | `db/migrations/` | `0001` is Appendix A of the spec; `0002` adds what labelling needs |
 | `packages/contracts/` | JSON Schemas and the generated TypeScript (`make contracts` also writes the Pydantic types) |
-| `workers/contentos/router/` | ModelRouter: reservations, spend caps, checkpointed results. Fake providers only |
-| `workers/contentos/pipeline/` | State machine, leases, resumable steps, critique loops |
+| `workers/contentos/router/` | ModelRouter: reservations, spend caps, checkpointed results, Anthropic and OpenAI adapters |
+| `workers/contentos/pipeline/` | State machine, leases, resumable steps, critique loops, the step handlers up to voicing |
 | `workers/contentos/quality/` | The quality lab: checks, judges, labels, calibration |
 | `apps/api/` | The labelling page |
 | `shows/placeholder-show/` | A fictional show bible. No niche has been chosen |
-| `policies/` | Price book |
+| `policies/` | Price book, profiles, brand-safety word lists, candidate subjects |
 | `infra/` | Compose file for development and a local Postgres helper |
 
 ## Setup
@@ -69,6 +69,31 @@ Synthetic fixtures (`--synthetic`) never count. A fake judge never records anyth
 
 Use `python -m contentos.quality` with the environment's interpreter (`.venv/bin/python`) and with
 `DATABASE_URL` set for `calibrate`.
+
+## Keys, profiles and spend
+
+Keys are read from `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` and nowhere else. `CONTENTOS_PROFILE` is `dev`
+by default: Sonnet for writing, and the database's day and month caps are lowered to $5 and $30.
+`production` uses the spec's models. A profile never raises a cap; to raise one, update `spend_caps`.
+Prices and their sources are in `policies/price_book.yaml`.
+
+With a key, write candidates to label (18 calls; it prints the estimate and asks first):
+
+```bash
+make candidates ARGS=--dry-run          # estimate only, no key needed
+make candidates ARGS="--cap-usd 2"      # stops at the cap; a rerun does not pay twice
+python -m contentos.quality calibrate uniqueness --use-models --cap-usd 5
+```
+
+Candidates are model output, not labels. Voice clips and human narration references come from you.
+The uniqueness judge searches the web up to 6 times per example, so calibrating 60 costs up to about
+$3.60 in searches alone.
+
+## The steps up to voicing
+
+`contentos.pipeline.handlers.Pipeline().handlers()` plugs into `Worker`. It needs a video with a topic whose
+`sources` hold at least five `{"title", "url"}` records; the script may cite nothing else. Channels differ
+only by show bible. There is no worker daemon yet, and voicing onwards is not wired.
 
 ## Tests
 

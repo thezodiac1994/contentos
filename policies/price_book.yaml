@@ -1,8 +1,35 @@
-# USD list prices from ARCHITECTURE.md section 13.1, checked 2026-12-22.
-# A model without a price here cannot be called.
+# USD list prices, standard tier, global routing. Checked 2026-12-22 (Pacific) against:
+#   https://platform.claude.com/docs/en/about-claude/pricing
+#   https://platform.claude.com/docs/en/about-claude/models/overview        (model IDs)
+#   https://developers.openai.com/api/docs/pricing
+#   https://developers.openai.com/api/docs/models/gpt-6-luna                (model ID, long-prompt rule)
+# A model without a price here cannot be called. Anthropic cache writes are the 1-hour rate.
 version: "2026-12-22"
 models:
-  claude-haiku-5.5:  { provider: anthropic, input_per_mtok: 0.10, output_per_mtok: 0.50, cache_write_per_mtok: 0.20, cache_read_per_mtok: 0.01 }
-  claude-opus-5.6:   { provider: anthropic, input_per_mtok: 4.00, output_per_mtok: 20.00, cache_write_per_mtok: 8.00, cache_read_per_mtok: 0.20 }
-  claude-sonnet-5.6: { provider: anthropic, input_per_mtok: 2.00, output_per_mtok: 10.00, cache_write_per_mtok: 4.00, cache_read_per_mtok: 0.10 }
-web_search_per_call: 0.01
+  claude-haiku-5-5:
+    provider: anthropic
+    input_per_mtok: 0.10
+    output_per_mtok: 0.50
+    cache_write_per_mtok: 0.20
+    cache_read_per_mtok: 0.01
+    long_prompt: { over_tokens: 100000, input_per_mtok: 0.50, output_per_mtok: 2.50, cache_write_per_mtok: 1.00, cache_read_per_mtok: 0.05 }
+  claude-sonnet-5-6:
+    provider: anthropic
+    input_per_mtok: 2.00
+    output_per_mtok: 10.00
+    cache_write_per_mtok: 4.00
+    cache_read_per_mtok: 0.10
+  claude-opus-5-6:
+    provider: anthropic
+    input_per_mtok: 4.00
+    output_per_mtok: 20.00
+    cache_write_per_mtok: 8.00
+    cache_read_per_mtok: 0.20
+  gpt-6-luna:
+    provider: openai
+    input_per_mtok: 0.10
+    output_per_mtok: 0.50
+    cache_write_per_mtok: 0.125
+    cache_read_per_mtok: 0.01
+    long_prompt: { over_tokens: 272000, input_per_mtok: 0.20, output_per_mtok: 0.75, cache_write_per_mtok: 0.25, cache_read_per_mtok: 0.02 }
+web_search_per_call: 0.01   # both providers: $10 per 1,000 searches, plus search content billed as input tokens

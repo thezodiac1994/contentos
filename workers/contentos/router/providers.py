@@ -1,4 +1,4 @@
-"""Provider interface. Only fakes ship in this slice; no module here holds an API key."""
+"""Provider interface and the fake used by tests. Real adapters live in anthropic.py and openai.py."""
 from __future__ import annotations
 
 import json
@@ -16,6 +16,7 @@ class ModelRequest:
     prompt: str
     max_output_tokens: int
     max_searches: int = 0
+    effort: str = "medium"
 
 
 @dataclass(frozen=True)
@@ -26,10 +27,19 @@ class Completion:
     cached_tokens: int = 0
     cache_write_tokens: int = 0
     searches: int = 0
+    refused: bool = False
 
 
 class ProviderUnavailable(Exception):
     """The call was refused before any work was billed, so the reservation can be released."""
+
+
+class ProviderRejected(Exception):
+    """The request itself was refused (bad key, bad request). Nothing was billed; retrying cannot help."""
+
+
+class ProviderUncertain(Exception):
+    """The request was sent but no answer came back, so it may have been billed."""
 
 
 class Provider(Protocol):

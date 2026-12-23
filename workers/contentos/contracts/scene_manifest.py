@@ -82,6 +82,19 @@ class Voice(BaseModel):
     words: list[Word]
 
 
+class Name(Enum):
+    chime = 'chime'
+    whoosh = 'whoosh'
+
+
+class SfxItem(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    name: Name
+    at_s: confloat(ge=0.0)
+
+
 class Scene(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
@@ -96,6 +109,10 @@ class Scene(BaseModel):
     is_midroll_marker: bool | None = None
     is_sponsor_slot: bool | None = None
     voice: Voice | None = None
+    sfx: list[SfxItem] | None = Field(
+        None,
+        description="Sound-effect cues for this scene, timed from the scene's start.",
+    )
 
 
 class SceneManifest(BaseModel):

@@ -1,0 +1,70 @@
+"""The cited scene manifest: validation against the shared contracts, and reading it back from the database."""
+from __future__ import annotations
+
+import json
+from functools import lru_cache
+
+from jsonschema import Draft202012Validator
+
+from contentos.db import ROOT
+
+SCHEMAS = ROOT / "packages" / "contracts" / "schemas"
+
+
+@lru_cache(maxsize=None)
+def _schema(name: str) -> dict:
+    return json.loads((SCHEMAS / f"{name}.schema.json").read_text())
+
+
+def props_schemas() -> dict[str, dict]:
+    """The compositions the script model may pick from, each with the shape of its props."""
+    return _schema("scene_props")["properties"]
+
+
+def props_errors(composition_id: str, props: dict) -> list[str]:
+    schema = props_schemas().get(composition_id)
+    if schema is None:
+        return [f"{composition_id} has no typed props"]
+    return [f"{composition_id} props: {e.message}" for e in Draft202012Validator(schema).iter_errors(props)]
+
+
+def words_on_screen(props) -> int:
+    """Counted the same way as packages/remotion/src/validate.ts."""
+    def strings(value):
+        if isinstance(value, dict):
+            value = list(value.values())
+        if isinstance(value, list):
+            return [s for item in value for s in strings(item)]
+        return [str(value)]
+
+    return len(" ".join(strings(props)).split())
+
+
+def validate(manifest: dict) -> None:
+    Draft202012Validator(_schema("scene_manifest")).validate(manifest)
+    for scene in manifest["scenes"]:
+        if errors := props_errors(scene["composition_id"], scene["props"]):
+            raise ValueError(f"scene {scene['scene_no']}: {errors[0]}")
+
+
+def load(conn, video_id, revision: int | None = None) -> dict:
+    """The manifest of one script revision (the latest by default). Voice is added by a later step."""
+    video = conn.execute(
+        "SELECT v.kind::text AS kind, c.bible, c.version FROM videos v "
+        "JOIN show_bible_versions c ON c.id = v.show_bible_version_id WHERE v.id = %s", (video_id,)).fetchone()
+    if revision is None:
+        revision = conn.execute("SELECT max(revision) AS r FROM scenes WHERE video_id = %s",
+                                (video_id,)).fetchone()["r"]
+    rows = conn.execute("SELECT * FROM scenes WHERE video_id = %s AND revision = %s ORDER BY scene_no",
+                        (video_id, revision)).fetchall()
+    portrait = video["kind"] != "long_form"
+    manifest = {
+        "schema_version": 1, "video_id": str(video_id), "revision": revision, "kind": video["kind"],
+        "show_id": video["bible"]["show"]["id"], "show_bible_version": video["version"], "fps": 30,
+        "width": 1080 if portrait else 1920, "height": 1920 if portrait else 1080,
+        "scenes": [{"scene_no": r["scene_no"], "composition_id": r["composition_id"], "start_s": float(r["start_s"]),
+                    "end_s": float(r["end_s"]), "narration": r["narration"], "props": r["props"],
+                    "citations": r["citations"]} for r in rows],
+    }
+    validate(manifest)
+    return manifest

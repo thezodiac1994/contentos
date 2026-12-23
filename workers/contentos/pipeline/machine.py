@@ -12,7 +12,7 @@ from psycopg import sql
 from psycopg.types.json import Jsonb
 
 from contentos.db import connect
-from contentos.router.providers import ProviderUnavailable
+from contentos.router.providers import ProviderRejected, ProviderUncertain, ProviderUnavailable
 from contentos.router.router import InvalidModelOutput, ModelRouter, SpendCapExceeded, digest
 
 MAX_ATTEMPTS = 5
@@ -25,6 +25,10 @@ class TransientError(Exception):
 
 class QualityFloor(Exception):
     """Breaker 4: three drafts failed or technical retries ran out."""
+
+
+class BrandSafetyBlock(Exception):
+    """Breaker 2: the linter still fails after every rewrite."""
 
 
 class LeaseLost(Exception):
@@ -134,9 +138,14 @@ class Worker:
             return advance.to_state
         except SpendCapExceeded as e:
             return self._hold(video, "spend_cap", str(e))
+        except BrandSafetyBlock as e:
+            return self._hold(video, "brand_safety_or_claim", str(e))
+        except ProviderRejected as e:
+            # A bad key or request will not fix itself; a person has to look.
+            return self._hold(video, "quality_floor", f"provider rejected the request: {e}")
         except (QualityFloor, InvalidModelOutput) as e:
             return self._hold(video, "quality_floor", str(e))
-        except (TransientError, ProviderUnavailable) as e:
+        except (TransientError, ProviderUnavailable, ProviderUncertain) as e:
             attempt = self._count_retry(video)
             if attempt >= MAX_ATTEMPTS:
                 return self._hold(video, "quality_floor", f"retries ran out: {e}")

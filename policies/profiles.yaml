@@ -1,0 +1,12 @@
+# CONTENTOS_PROFILE picks one. `caps` only ever lowers the caps in the database.
+# Within a tier the first model is the default and later ones are failovers.
+dev:
+  tiers:
+    tier1: [claude-haiku-5-5, gpt-6-luna]
+    tier2: [claude-sonnet-5-6]
+  caps: { day: 5.00, month: 30.00 }
+production:
+  tiers:
+    tier1: [claude-haiku-5-5, gpt-6-luna]
+    tier2: [claude-opus-5-6]
+  caps: {}

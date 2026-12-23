@@ -7,6 +7,7 @@ from pydantic import BaseModel
 from contentos import db
 from contentos.router.providers import FakeProvider, ProviderUnavailable
 from contentos.router.router import InvalidModelOutput, ModelRouter, PriceBook, SpendCapExceeded
+from contentos.router.tasks import TASKS
 
 from .seed import seed_video
 
@@ -46,7 +47,7 @@ def test_a_ten_cent_cap_stops_the_call_before_it_is_made(conn):
 
 def test_two_workers_cannot_both_take_the_last_of_the_cap(db_url, conn):
     one = PriceBook.load()
-    cost = Decimal(800) * Decimal("0.50") / 1_000_000  # the output budget of judge_naturalness
+    cost = one.cost("claude-haiku-5-5", output_tokens=TASKS["judge_naturalness"].max_output_tokens)
     conn.execute("UPDATE spend_caps SET cap_usd=%s WHERE period='day'", (cost * Decimal("1.5"),))
     with db.connect(db_url) as other:
         def respond(request):
@@ -77,9 +78,9 @@ def test_outage_releases_the_reservation_and_fails_over(conn):
         raise ProviderUnavailable("down")
 
     prices = PriceBook.load()
-    prices.models["synthetic-backup"] = {**prices.models["claude-haiku-5.5"], "provider": "backup"}
+    prices.models["synthetic-backup"] = {**prices.models["claude-haiku-5-5"], "provider": "backup"}
     router = ModelRouter(conn, {"anthropic": FakeProvider(down), "backup": FakeProvider(lambda r: {"score": 5})},
-                         prices, {"tier1": ["claude-haiku-5.5", "synthetic-backup"]})
+                         prices, {"tier1": ["claude-haiku-5-5", "synthetic-backup"]})
     assert router.run("judge_naturalness", {"text": "x"}, output=Score).score == 5
     assert sorted((r["provider"], r["status"]) for r in ledger(conn)) == [
         ("anthropic", "released"), ("backup", "settled")]
