@@ -1,0 +1,169 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contentos/alert",
+  "title": "Alert",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "dedupe_key": {
+      "type": "string",
+      "minLength": 1
+    },
+    "breaker": {
+      "anyOf": [
+        {
+          "enum": [
+            "provenance",
+            "brand_safety_or_claim",
+            "spend_cap",
+            "quality_floor",
+            "structural_approval"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "channel_id": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "uuid"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "channel_name": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "video_id": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "uuid"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "body": {
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "open",
+        "actioned",
+        "expired"
+      ]
+    },
+    "actions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "approve",
+              "retry",
+              "kill",
+              "pause_channel",
+              "undo"
+            ]
+          },
+          "token": {
+            "type": "string",
+            "minLength": 16,
+            "maxLength": 48
+          }
+        },
+        "required": [
+          "action",
+          "token"
+        ]
+      }
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "delivered_at": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "is_strike_freeze": {
+      "type": "boolean"
+    },
+    "actioned_result": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "actioned_at": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "actioned_by": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "id",
+    "dedupe_key",
+    "breaker",
+    "channel_id",
+    "channel_name",
+    "video_id",
+    "title",
+    "body",
+    "status",
+    "actions",
+    "created_at",
+    "delivered_at"
+  ]
+}

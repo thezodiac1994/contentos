@@ -1,0 +1,207 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contentos/video_status",
+  "title": "VideoStatus",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "video_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "channel_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "channel_name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "kind": {
+      "enum": [
+        "long_form",
+        "derivative_short",
+        "trending_short"
+      ]
+    },
+    "title": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "state": {
+      "enum": [
+        "queued",
+        "packaging",
+        "packaging_critique",
+        "scripting",
+        "script_critique",
+        "voicing",
+        "mastering",
+        "provenance_check",
+        "rendering",
+        "preflight",
+        "uploading",
+        "processing",
+        "soaking",
+        "ready",
+        "published",
+        "measured",
+        "killed"
+      ]
+    },
+    "stage": {
+      "enum": [
+        "Packaging",
+        "Scripted",
+        "Self-Critiqued",
+        "Audio/Mastered",
+        "Provenance Verified",
+        "Rendered",
+        "Pre-Flight",
+        "Unlisted Soak",
+        "Auto-Published",
+        "Killed"
+      ]
+    },
+    "hold": {
+      "anyOf": [
+        {
+          "enum": [
+            "provenance",
+            "brand_safety_or_claim",
+            "spend_cap",
+            "quality_floor",
+            "structural_approval"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "hold_reason": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "privacy": {
+      "enum": [
+        "not_uploaded",
+        "unlisted",
+        "public",
+        "private"
+      ]
+    },
+    "publish_slot_at": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "cost_usd": {
+      "type": "number",
+      "minimum": 0
+    },
+    "duration_sec": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 0
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "preview_url": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "poster_url": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "soak_evidence_level": {
+      "anyOf": [
+        {
+          "enum": [
+            "api_only",
+            "api_and_mailbox",
+            "human_attested"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "soak_signal_label": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "soak_ends_at": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "video_id",
+    "channel_id",
+    "channel_name",
+    "kind",
+    "title",
+    "state",
+    "stage",
+    "hold",
+    "hold_reason",
+    "privacy",
+    "publish_slot_at",
+    "updated_at",
+    "cost_usd"
+  ]
+}

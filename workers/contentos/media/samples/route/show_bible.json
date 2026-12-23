@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "show": {
+    "id": "meridian-desk",
+    "name": "The Meridian Desk",
+    "description": "Fictional sample show about routes and borders.",
+    "is_placeholder": true
+  },
+  "voice_id": "placeholder-voice-not-a-real-voice",
+  "target_wpm": 150,
+  "palette": {
+    "background": "#a9cdd1",
+    "surface": "#f6eeda",
+    "text": "#17252f",
+    "muted": "#9c8a68",
+    "accent": "#c2402a",
+    "accent_alt": "#2f6f73"
+  },
+  "typography": {
+    "headline_family": "Noto Serif Display",
+    "body_family": "Noto Serif",
+    "headline_min_px": 96,
+    "body_min_px": 48
+  },
+  "motifs": {
+    "intro": "A map unrolls under a title ribbon",
+    "transition": "Folding map sheet",
+    "outro": "The map pulls back"
+  },
+  "persona": {
+    "point_of_view": "A cartographer who explains a route with the map in view.",
+    "banned_phrases": [
+      "delve into",
+      "in today's video",
+      "let's dive in"
+    ]
+  },
+  "music_stems": [],
+  "visual_template": {
+    "composition_weights": {
+      "ColdOpen": 1,
+      "RouteTrace": 4
+    },
+    "safe_margin_pct": 5,
+    "max_words_on_screen": 12
+  },
+  "rsi_bounds": {
+    "target_wpm": {
+      "min": 135,
+      "max": 165
+    },
+    "cut_interval_s": {
+      "min": 3,
+      "max": 6
+    }
+  }
+}

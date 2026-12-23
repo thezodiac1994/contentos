@@ -1,0 +1,15 @@
+# Licences of the fonts the renderer may draw with. A font that is not listed, or whose licence
+# file is missing, gets an unverified ledger row and stops the render.
+# Paths starting with policies/ are kept in this repository; others come from the Ubuntu font package.
+Inter:
+  license_url: https://openfontlicense.org/open-font-license-official-text/
+  receipt: policies/licenses/inter-OFL.txt
+  attribution: "Inter, Copyright The Inter Project Authors, SIL Open Font License 1.1"
+Noto:
+  license_url: https://openfontlicense.org/open-font-license-official-text/
+  receipt: /usr/share/doc/fonts-noto-core/copyright
+  attribution: "Noto fonts, Copyright The Noto Project Authors, SIL Open Font License 1.1"
+DejaVu:
+  license_url: https://dejavu-fonts.github.io/License.html
+  receipt: /usr/share/doc/fonts-dejavu-core/copyright
+  attribution: "DejaVu fonts, Copyright Bitstream and contributors, DejaVu licence"

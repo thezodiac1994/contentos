@@ -1,0 +1,19 @@
+{
+  "source_type": "cc0_verified",
+  "title": "Natural Earth 1:10m populated places and geography points (v5.1.2), reduced",
+  "object_key": "workers/contentos/pipeline/gazetteer_data/places.json",
+  "sha256": "81847597a55052f7bcdb138c39fc0bd6fd58ed3cc204f698c47b0514ffd5a19d",
+  "license_url": "https://www.naturalearthdata.com/about/terms-of-use/",
+  "receipt_object_key": "packages/remotion/src/mapdata/world.license.txt",
+  "attribution_text": "Made with Natural Earth.",
+  "source_files": [
+    {
+      "url": "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_10m_populated_places_simple.geojson",
+      "sha256": "fd3fa867a320cbd5c5b6bb5bc550afeec2939fb2cef688e508007282a55ac42f"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_10m_geography_regions_points.geojson",
+      "sha256": "25821b530966e62756faebf53699f12bf73550f8228aa4bbdf3e4132dd7cf806"
+    }
+  ]
+}

@@ -1,0 +1,496 @@
+{
+ "note": "SYNTHETIC test fixture. The story, people, records and letter counts are invented (the two towns are real gazetteer entries, used only as map points); the model answers are canned.",
+ "show_bible": {
+  "schema_version": 1,
+  "show": {
+   "id": "quillby-sound",
+   "name": "Quillby Sound (fictional)",
+   "description": "An invented show about an invented coast. Synthetic test data.",
+   "is_placeholder": true
+  },
+  "voice_id": "placeholder-voice-not-a-real-voice",
+  "target_wpm": 150,
+  "palette": {
+   "background": "#101418",
+   "surface": "#1c232b",
+   "text": "#f4f1ea",
+   "muted": "#9aa5b1",
+   "accent": "#ffb000",
+   "accent_alt": "#2ec4b6"
+  },
+  "typography": {
+   "headline_family": "Inter",
+   "body_family": "Inter",
+   "headline_min_px": 96,
+   "body_min_px": 48
+  },
+  "motifs": {
+   "intro": "A paper almanac opens to today's page",
+   "transition": "Page turn",
+   "outro": "The almanac closes"
+  },
+  "persona": {
+   "point_of_view": "A patient harbour clerk who only says what the invented records say.",
+   "banned_phrases": [
+    "delve into",
+    "in today's video",
+    "let's dive in"
+   ]
+  },
+  "music_stems": [],
+  "visual_template": {
+   "composition_weights": {
+    "ColdOpen": 1,
+    "RouteTrace": 1,
+    "AnnotatedIllustration": 1,
+    "Timeline": 1,
+    "AnimatedChart": 1,
+    "ProcessSteps": 1,
+    "KeyTerm": 1,
+    "Outro": 1
+   },
+   "safe_margin_pct": 5,
+   "max_words_on_screen": 12
+  },
+  "rsi_bounds": {
+   "target_wpm": {
+    "min": 135,
+    "max": 165
+   },
+   "cut_interval_s": {
+    "min": 3,
+    "max": 6
+   }
+  }
+ },
+ "topic": {
+  "headline": "The tide post mail boats of Quillby Sound (fictional)",
+  "sources": [
+   {
+    "title": "The Quillby harbour ledger (synthetic test source)",
+    "url": "https://example.invalid/quillby/1",
+    "excerpt": "Synthetic record: the first tide post went up in 1874, and the last run was rowed in 1909."
+   },
+   {
+    "title": "The Quillby parish minutes (synthetic test source)",
+    "url": "https://example.invalid/quillby/2"
+   },
+   {
+    "title": "The Quillby pilot's notebook (synthetic test source)",
+    "url": "https://example.invalid/quillby/3"
+   },
+   {
+    "title": "The Quillby tide tables (synthetic test source)",
+    "url": "https://example.invalid/quillby/4",
+    "excerpt": "Synthetic table: a second boat followed in 1891."
+   },
+   {
+    "title": "The Quillby postal inspector's letter (synthetic test source)",
+    "url": "https://example.invalid/quillby/5",
+    "excerpt": "Synthetic letter: 60 letters a week in 1874, 140 in 1891 and 35 in 1909."
+   },
+   {
+    "title": "The Quillby ferryman's diary (synthetic test source)",
+    "url": "https://example.invalid/quillby/6"
+   }
+  ]
+ },
+ "answers": {
+  "packaging_ideas": {
+   "concepts": [
+    {
+     "concept": "the post that timed the mail",
+     "title": "The Post That Told the Mail When to Go",
+     "thumbnail_text": "TIDE POST"
+    },
+    {
+     "concept": "rowing letters along a coast",
+     "title": "Rowing the Letters Across Quillby Sound",
+     "thumbnail_text": "MAIL ROWERS"
+    },
+    {
+     "concept": "a timetable made of water",
+     "title": "A Timetable Made of Water",
+     "thumbnail_text": "SLACK WATER"
+    }
+   ]
+  },
+  "packaging_ideas_short": {
+   "concepts": [
+    {
+     "concept": "a post as a clock",
+     "title": "Why the Mail Waited for a Painted Post",
+     "thumbnail_text": "WAIT HERE"
+    },
+    {
+     "concept": "one white band",
+     "title": "One White Band Ran This Harbour",
+     "thumbnail_text": "WHITE BAND"
+    },
+    {
+     "concept": "leaving on the tide",
+     "title": "The Boat That Obeyed the Water",
+     "thumbnail_text": "TIDE CLOCK"
+    }
+   ]
+  },
+  "judge_packaging": {
+   "curiosity": 90,
+   "distinctness": 85,
+   "honesty": 95
+  },
+  "judge_uniqueness": {
+   "score": 85,
+   "closest": [
+    "a general history of rural post"
+   ],
+   "additions": [
+    "a route map",
+    "a diagram of the tide post"
+   ]
+  },
+  "scene_script": {
+   "thesis": "A painted post was the timetable of an invented mail route.",
+   "scenes": [
+    {
+     "composition_id": "ColdOpen",
+     "narration": "Quillby Sound once sent its letters by rowing boat, and the boat only left when the tide agreed to it. How did that ever work?",
+     "props": {
+      "title": "The tide post",
+      "kicker": "Quillby Sound"
+     },
+     "citations": [
+      "https://example.invalid/quillby/1"
+     ],
+     "sfx": [
+      {
+       "name": "chime",
+       "at_s": 0.15
+      }
+     ]
+    },
+    {
+     "composition_id": "RouteTrace",
+     "narration": "In this invented tale the mail boat ran from Inverness to Fort William, fifty six miles as the crow flies, hugging the shore to shelter from the swell.",
+     "props": {
+      "title": "The mail route",
+      "places": [
+       {
+        "name": "Inverness, United Kingdom",
+        "side": "top"
+       },
+       {
+        "name": "Fort William, United Kingdom",
+        "side": "left"
+       }
+      ],
+      "routes": [
+       {
+        "via": [
+         "Inverness, United Kingdom",
+         "Fort William, United Kingdom"
+        ],
+        "draw": [
+         0.1,
+         0.8
+        ]
+       }
+      ],
+      "camera": [
+       {
+        "t": 0,
+        "focus": [
+         "Inverness, United Kingdom",
+         "Aberdeen, United Kingdom",
+         "Glasgow, United Kingdom"
+        ]
+       },
+       {
+        "t": 0.5,
+        "focus": [
+         "Inverness, United Kingdom",
+         "Fort William, United Kingdom"
+        ]
+       },
+       {
+        "t": 1,
+        "focus": [
+         "Fort William, United Kingdom"
+        ]
+       }
+      ],
+      "stat": {
+       "value": 56,
+       "unit": "miles"
+      }
+     },
+     "calculations": [{"op": "distance_miles", "inputs": [{"place": "Inverness, United Kingdom"}, {"place": "Fort William, United Kingdom"}], "result": 56}],
+     "citations": [
+      "https://example.invalid/quillby/2",
+      "https://example.invalid/quillby/3"
+     ],
+     "sfx": [
+      {
+       "name": "whoosh",
+       "at_s": 0
+      }
+     ]
+    },
+    {
+     "composition_id": "AnnotatedIllustration",
+     "narration": "At the harbour mouth stood a painted post. When the water reached the white band, the channel was deep enough to carry a loaded boat.",
+     "props": {
+      "title": "The painted post",
+      "view": [
+       1000,
+       620
+      ],
+      "strokes": [
+       {
+        "d": "M0 420H1000V620H0Z",
+        "kind": "water",
+        "draw": [
+         0,
+         0.2
+        ]
+       },
+       {
+        "d": "M0 420H1000",
+        "kind": "accent",
+        "draw": [
+         0.05,
+         0.25
+        ]
+       },
+       {
+        "d": "M470 80H530V580H470Z",
+        "kind": "line",
+        "draw": [
+         0.1,
+         0.4
+        ]
+       },
+       {
+        "d": "M470 200H530M470 260H530",
+        "kind": "accent",
+        "draw": [
+         0.35,
+         0.5
+        ]
+       },
+       {
+        "d": "M470 320H530M470 380H530M470 440H530",
+        "kind": "thin",
+        "draw": [
+         0.45,
+         0.6
+        ]
+       },
+       {
+        "d": "M160 390H360L320 450H200ZM260 390V290L330 370H260",
+        "kind": "line",
+        "draw": [
+         0.55,
+         0.8
+        ]
+       },
+       {
+        "d": "M660 500C700 470 740 530 780 500S860 470 900 500",
+        "kind": "thin",
+        "draw": [
+         0.7,
+         0.9
+        ]
+       }
+      ],
+      "callouts": [
+       {
+        "text": "White band",
+        "anchor": [
+         530,
+         230
+        ],
+        "label": [
+         740,
+         200
+        ],
+        "at_t": 0.45
+       },
+       {
+        "text": "Loaded boat",
+        "anchor": [
+         200,
+         440
+        ],
+        "label": [
+         170,
+         160
+        ],
+        "at_t": 0.75
+       }
+      ],
+      "camera": [
+       {
+        "t": 0,
+        "center": [
+         500,
+         330
+        ],
+        "zoom": 1.15
+       },
+       {
+        "t": 0.55,
+        "center": [
+         500,
+         310
+        ],
+        "zoom": 1.0
+       },
+       {
+        "t": 1,
+        "center": [
+         430,
+         340
+        ],
+        "zoom": 1.1
+       }
+      ]
+     },
+     "citations": [
+      "https://example.invalid/quillby/3",
+      "https://example.invalid/quillby/4"
+     ],
+     "sfx": [
+      {
+       "name": "whoosh",
+       "at_s": 0
+      }
+     ]
+    },
+    {
+     "composition_id": "Timeline",
+     "narration": "The ledger gives three dates. The first post went up in eighteen seventy four, a second boat followed, and the last run was rowed in nineteen oh nine.",
+     "props": {
+      "title": "Three dates",
+      "events": [
+       {
+        "when": "1874",
+        "label": "First post"
+       },
+       {
+        "when": "1891",
+        "label": "Second boat"
+       },
+       {
+        "when": "1909",
+        "label": "Last run"
+       }
+      ]
+     },
+     "citations": [
+      "https://example.invalid/quillby/1",
+      "https://example.invalid/quillby/4"
+     ]
+    },
+    {
+     "composition_id": "AnimatedChart",
+     "narration": "Letters tell the rest. Sixty a week at the start, a hundred and forty at the peak, and only thirty five once the new road opened.",
+     "props": {
+      "title": "Letters each week",
+      "bars": [
+       {
+        "label": "1874",
+        "value": 60
+       },
+       {
+        "label": "1891",
+        "value": 140
+       },
+       {
+        "label": "1909",
+        "value": 35
+       }
+      ]
+     },
+     "citations": [
+      "https://example.invalid/quillby/5"
+     ]
+    },
+    {
+     "composition_id": "ProcessSteps",
+     "narration": "Before leaving, the crew read the post, rang the harbour bell, loaded the sacks under oiled cloth, and only then began to row.",
+     "props": {
+      "title": "Before leaving",
+      "steps": [
+       "Read post",
+       "Ring bell",
+       "Load sacks",
+       "Row"
+      ]
+     },
+     "citations": [
+      "https://example.invalid/quillby/6",
+      "https://example.invalid/quillby/2"
+     ]
+    },
+    {
+     "composition_id": "KeyTerm",
+     "narration": "The crew had a name for the pause when the tide turns. They called it slack water, and they planned every crossing around it.",
+     "props": {
+      "term": "Slack water",
+      "definition": "The pause when tides turn"
+     },
+     "citations": [
+      "https://example.invalid/quillby/4",
+      "https://example.invalid/quillby/6"
+     ]
+    },
+    {
+     "composition_id": "Outro",
+     "narration": "A road replaced the boat, but the post still stands, and its white band still tells you when to go.",
+     "props": {
+      "title": "Read the water",
+      "kicker": "Quillby Sound"
+     },
+     "citations": [
+      "https://example.invalid/quillby/1"
+     ],
+     "sfx": [
+      {
+       "name": "chime",
+       "at_s": 0.15
+      }
+     ]
+    }
+   ]
+  },
+  "judge_script": {
+   "hook": 85,
+   "pacing": 85,
+   "insight": 85,
+   "tv_readability": 85,
+   "citations": 85
+  },
+  "judge_hook": {
+   "score": 88,
+   "promise_addressed_at_s": 4
+  },
+  "judge_naturalness": {
+   "score": 84
+  },
+  "judge_grip": {
+   "score": 80,
+   "exits": []
+  },
+  "short_lines": {
+   "hook": {
+    "title": "Wait for white",
+    "narration": "Why would a mail boat wait for a painted post before it dared to leave?"
+   },
+   "payoff": {
+    "title": "Read the water",
+    "narration": "The whole story of the tide post is in the full episode."
+   }
+  }
+ }
+}

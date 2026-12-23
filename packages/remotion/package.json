@@ -1,0 +1,24 @@
+{
+  "name": "@contentos/remotion",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "golden": "node scripts/golden.mjs",
+    "studio": "remotion studio src/index.ts"
+  },
+  "dependencies": {
+    "@contentos/contracts": "workspace:*",
+    "@remotion/bundler": "4.0.551",
+    "@remotion/cli": "4.0.551",
+    "@remotion/renderer": "4.0.551",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "remotion": "4.0.551"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "typescript": "^5.9.0"
+  }
+}

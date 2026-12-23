@@ -1,0 +1,25 @@
+{
+  "video_id": "5f0d6c1e-3b0a-4f5e-9a57-0c2f6d1b7e01",
+  "scenes": [
+    {"composition_id": "ColdOpen", "narration": "Why did the town of Zibbleton stop its only clock at nine? Nobody wrote the reason down.",
+     "props": {"title": "The clock that stopped at nine", "kicker": "Zibbleton"}},
+    {"composition_id": "Timeline", "narration": "The records give us three dates. The tower went up in one year, the bell cracked in the next, and the hands never moved again.",
+     "props": {"title": "Three dates", "events": [{"when": "1871", "label": "Tower built"}, {"when": "1872", "label": "Bell cracks"}, {"when": "1873", "label": "Hands stop"}]}},
+    {"composition_id": "AnimatedChart", "narration": "Repair money tells another story. The council set aside less every spring, until the fourth year, when the line disappears from the ledger.",
+     "props": {"title": "Repair budget", "bars": [{"label": "1871", "value": 40}, {"label": "1872", "value": 26}, {"label": "1873", "value": 11}, {"label": "1874", "value": 0}]}},
+    {"composition_id": "MapJourney", "narration": "The only clockmaker lived across the marsh. To reach the tower, he walked from the ferry, past the mill, and up the hill.",
+     "props": {"title": "A long walk", "stops": ["Ferry", "Mill", "Tower"]}},
+    {"composition_id": "NumberCounter", "narration": "In total, the town saved forty two coins by leaving the clock alone. That is the whole sum, and it is not much.",
+     "props": {"value": 42, "unit": "coins", "label": "Saved by doing nothing"}},
+    {"composition_id": "KeyTerm", "narration": "Archivists call this a silent decision. Nothing is voted on, nothing is announced, and the choice is made anyway.",
+     "props": {"term": "Silent decision", "definition": "A choice made by never acting"}},
+    {"composition_id": "Outro", "narration": "So the clock still reads nine. The records say when it stopped. They do not say who minded.",
+     "props": {"title": "Still nine o'clock", "kicker": "The Zibbleton Almanac"}}
+  ],
+  "short": {
+    "hook": {"composition_id": "ShortHook", "narration": "This town saved forty two coins and lost its clock.",
+             "props": {"title": "42 coins cost a clock", "kicker": "Zibbleton"}},
+    "payoff": {"composition_id": "ShortPayoff", "narration": "The full story is in the almanac.",
+               "props": {"title": "Who minded?", "kicker": "Full story in the almanac"}}
+  }
+}
