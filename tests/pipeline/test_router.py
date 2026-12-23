@@ -6,7 +6,7 @@ from pydantic import BaseModel
 
 from contentos import db
 from contentos.router.providers import FakeProvider, ProviderUnavailable
-from contentos.router.router import InvalidModelOutput, ModelRouter, PriceBook, SpendCapExceeded
+from contentos.router.router import InvalidModelOutput, ModelRouter, PriceBook, SpendCapExceeded, packet_hash
 from contentos.router.tasks import TASKS
 
 from .seed import seed_video
@@ -112,14 +112,28 @@ def test_refuses_to_reserve_inside_a_callers_transaction(conn):
 def test_a_waiting_gemini_packet_is_used_at_no_cost(conn):
     vid = seed_video(conn)
     router, provider = make(conn, lambda r: {"score": 1})
-    with pytest.raises(TimeoutError):
-        # Capture the input hash from a first failed call, then drop a packet for it.
-        provider.respond = lambda r: (_ for _ in ()).throw(TimeoutError())
-        router.run("packaging_ideas", {"topic": "x"}, output=Score, video_id=vid)
-    input_hash = ledger(conn)[0]["idempotency_key"].split(":")[-2]
+    input_hash = packet_hash(TASKS["packaging_ideas"], {"topic": "x"}, Score)
     conn.execute("INSERT INTO gemini_packets (video_id, step, input_hash, prompt, response, received_at) "
                  "VALUES (%s,'packaging_ideas',%s,'p',%s,now())", (vid, input_hash, Jsonb({"score": 42})))
     calls = len(provider.calls)
     assert router.run("packaging_ideas", {"topic": "x"}, output=Score, video_id=vid).score == 42
     assert len(provider.calls) == calls
     assert [r["actual_usd"] for r in ledger(conn) if r["tier"] == "gemini_async_bridge"] == [0]
+
+
+def test_a_packet_is_used_with_no_provider_and_without_one_nothing_changes(conn):
+    vid = seed_video(conn)
+    router = ModelRouter(conn, {})
+    with pytest.raises(ProviderUnavailable, match="no provider is configured for tier tier2"):
+        router.run("packaging_ideas", {"topic": "x"}, output=Score, video_id=vid)
+    assert ledger(conn) == []
+
+    conn.execute("INSERT INTO gemini_packets (video_id, step, input_hash, prompt, response, received_at) "
+                 "VALUES (%s,'packaging_ideas',%s,'p',%s,now())",
+                 (vid, packet_hash(TASKS["packaging_ideas"], {"topic": "x"}, Score), Jsonb({"score": 42})))
+    with pytest.raises(ProviderUnavailable):
+        router.run("packaging_ideas", {"topic": "another input"}, output=Score, video_id=vid)
+    # The second run replays the stored result: the packet is already consumed.
+    for _ in range(2):
+        assert router.run("packaging_ideas", {"topic": "x"}, output=Score, video_id=vid).score == 42
+    assert [r["tier"] for r in ledger(conn)] == ["gemini_async_bridge"]

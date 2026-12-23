@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from collections import Counter
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Literal, NamedTuple
 
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -103,6 +103,12 @@ class ScriptReport(BaseModel):
     faults: list[str] = []
 
 
+class ModelInput(NamedTuple):
+    task: str
+    payload: dict
+    output: type[BaseModel]
+
+
 def _show(ctx: Context) -> dict:
     return ctx.conn.execute("SELECT bible FROM show_bible_versions WHERE id = %s",
                             (ctx.video["show_bible_version_id"],)).fetchone()["bible"]
@@ -170,15 +176,22 @@ class Pipeline:
 
     # -- packaging -------------------------------------------------------------------------------
 
+    def packaging_request(self, ctx: Context) -> ModelInput:
+        """What the next packaging draft is written from. Reads only, so a paste can be checked against it."""
+        bible, topic = _show(ctx), _topic(ctx)
+        position = draft_position(ctx.conn, ctx.video["id"], "packaging")
+        payload = {"show": bible["persona"], "topic": topic["headline"], "sources": list(topic["sources"].values()),
+                   "faults": _faults(ctx, "packaging", position), "revision": revision_of(position)}
+        short = ctx.video["kind"] == "derivative_short"
+        return ModelInput("packaging_ideas_short" if short else "packaging_ideas", payload, Concepts)
+
     def packaging(self, ctx: Context) -> Advance:
         video_id, short = ctx.video["id"], ctx.video["kind"] == "derivative_short"
-        bible, topic = _show(ctx), _topic(ctx)
-        position = draft_position(ctx.conn, video_id, "packaging")
-        revision = revision_of(position)
-        payload = {"show": bible["persona"], "topic": topic["headline"], "sources": list(topic["sources"].values()),
-                   "faults": _faults(ctx, "packaging", position), "revision": revision}
-        concepts = ctx.router.run("packaging_ideas_short" if short else "packaging_ideas", payload,
-                                  output=Concepts, video_id=video_id, topic_id=ctx.video["topic_id"]).concepts
+        bible = _show(ctx)
+        request = self.packaging_request(ctx)
+        revision = request.payload["revision"]
+        concepts = ctx.router.run(request.task, request.payload, output=request.output, video_id=video_id,
+                                  topic_id=ctx.video["topic_id"]).concepts
         size = thumbnails.PORTRAIT if short else thumbnails.LANDSCAPE
         for number, c in enumerate(concepts, 1):
             object_key, sha = thumbnails.render_to_store(
@@ -260,7 +273,8 @@ class Pipeline:
 
     # -- script ----------------------------------------------------------------------------------
 
-    def scripting(self, ctx: Context) -> Advance:
+    def script_request(self, ctx: Context) -> ModelInput:
+        """What the next script draft is written from. Reads only, so a paste can be checked against it."""
         video_id = ctx.video["id"]
         bible, topic = _show(ctx), _topic(ctx)
         position = draft_position(ctx.conn, video_id, "script")
@@ -284,7 +298,14 @@ class Pipeline:
             "faults": _faults(ctx, "script", position), "revision": revision,
             "previous_draft": [{**p, "props": diagrams.as_draft(p["composition_id"], p["props"])} for p in previous],
         }
-        draft = ctx.router.run("scene_script", payload, output=Draft, video_id=video_id,
+        return ModelInput("scene_script", payload, Draft)
+
+    def scripting(self, ctx: Context) -> Advance:
+        video_id = ctx.video["id"]
+        bible, topic = _show(ctx), _topic(ctx)
+        request = self.script_request(ctx)
+        revision = request.payload["revision"]
+        draft = ctx.router.run(request.task, request.payload, output=request.output, video_id=video_id,
                                topic_id=ctx.video["topic_id"])
         with ctx.conn.transaction():
             clock = 0.0
