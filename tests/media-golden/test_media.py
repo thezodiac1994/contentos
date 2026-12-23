@@ -1,3 +1,4 @@
+import hashlib
 import json
 import math
 from array import array
@@ -105,3 +106,19 @@ def test_true_peak_ceiling_holds_for_a_hot_input(tmp_path):
     stems = mastering.Stems(tmp_path / "hot.wav", bed, synth.sfx("chime", tmp_path / "c.wav"))
     lufs, peak = mastering.master(stems, tmp_path / "out.m4a")
     assert mastering.in_spec(lufs, peak)
+
+
+@pytest.mark.parametrize("show", ["route", "blueprint"])
+def test_sample_shows_follow_the_shared_schema(show):
+    schema = json.loads((ROOT / "packages/contracts/schemas/show_bible.schema.json").read_text())
+    path = ROOT / f"workers/contentos/media/samples/{show}/show_bible.json"
+    jsonschema.validate(json.loads(path.read_text(encoding="utf-8")), schema)
+
+
+def test_map_data_matches_its_provenance_record():
+    folder = ROOT / "packages/remotion/src/mapdata"
+    record = json.loads((folder / "world.provenance.json").read_text())
+    assert hashlib.sha256((ROOT / record["object_key"]).read_bytes()).hexdigest() == record["sha256"]
+    assert (ROOT / record["receipt_object_key"]).is_file()
+    assert record["license_url"].startswith("https://www.naturalearthdata.com/")
+    assert record["attribution_text"] == "Made with Natural Earth."

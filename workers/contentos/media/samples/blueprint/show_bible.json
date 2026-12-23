@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "show": {
+    "id": "cutaway-bureau",
+    "name": "Cutaway Bureau",
+    "description": "Fictional sample show that draws how large machines work.",
+    "is_placeholder": true
+  },
+  "voice_id": "placeholder-voice-not-a-real-voice",
+  "target_wpm": 150,
+  "palette": {
+    "background": "#0a2342",
+    "surface": "#12325c",
+    "text": "#eef6ff",
+    "muted": "#7f9fc2",
+    "accent": "#ffc247",
+    "accent_alt": "#5fd4e8"
+  },
+  "typography": {
+    "headline_family": "JetBrains Mono",
+    "body_family": "JetBrains Mono",
+    "headline_min_px": 96,
+    "body_min_px": 48
+  },
+  "motifs": {
+    "intro": "A drawing sheet is plotted",
+    "transition": "Plotter head sweep",
+    "outro": "The sheet is signed off"
+  },
+  "persona": {
+    "point_of_view": "A draughtsperson who shows the working and states the assumptions.",
+    "banned_phrases": [
+      "delve into",
+      "in today's video",
+      "let's dive in"
+    ]
+  },
+  "music_stems": [],
+  "visual_template": {
+    "composition_weights": {
+      "ColdOpen": 1,
+      "AnnotatedIllustration": 4
+    },
+    "safe_margin_pct": 5,
+    "max_words_on_screen": 12
+  },
+  "rsi_bounds": {
+    "target_wpm": {
+      "min": 135,
+      "max": 165
+    },
+    "cut_interval_s": {
+      "min": 3,
+      "max": 6
+    }
+  }
+}

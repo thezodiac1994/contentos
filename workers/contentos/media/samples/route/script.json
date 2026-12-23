@@ -1,0 +1,431 @@
+{
+ "video_id": "9a3f4b60-2c1e-4d8a-9f31-6d0a7b2e4c11",
+ "scenes": [
+  {
+   "composition_id": "ColdOpen",
+   "narration": "One narrow strip of land reshaped a sea voyage.",
+   "props": {
+    "title": "The shortcut",
+    "kicker": "Panama"
+   }
+  },
+  {
+   "composition_id": "RouteTrace",
+   "narration": "Without a canal, a ship from New York to San Francisco sailed around South America.",
+   "props": {
+    "title": "The long way",
+    "places": [
+     {
+      "name": "New York",
+      "at": [
+       -74.0,
+       40.6
+      ],
+      "side": "right"
+     },
+     {
+      "name": "San Francisco",
+      "at": [
+       -122.6,
+       37.7
+      ],
+      "side": "left"
+     },
+     {
+      "name": "Cape Horn",
+      "at": [
+       -67.3,
+       -55.98
+      ],
+      "side": "right"
+     }
+    ],
+    "routes": [
+     {
+      "points": [
+       [
+        -74.0,
+        40.6
+       ],
+       [
+        -66,
+        36
+       ],
+       [
+        -52,
+        22
+       ],
+       [
+        -32,
+        2
+       ],
+       [
+        -32,
+        -12
+       ],
+       [
+        -40,
+        -27
+       ],
+       [
+        -53,
+        -41
+       ],
+       [
+        -62,
+        -53
+       ],
+       [
+        -66,
+        -57
+       ],
+       [
+        -76,
+        -57
+       ],
+       [
+        -80,
+        -44
+       ],
+       [
+        -76,
+        -20
+       ],
+       [
+        -86,
+        -6
+       ],
+       [
+        -98,
+        8
+       ],
+       [
+        -112,
+        22
+       ],
+       [
+        -124,
+        33
+       ],
+       [
+        -122.6,
+        37.7
+       ]
+      ],
+      "draw": [
+       0.08,
+       0.82
+      ]
+     }
+    ],
+    "camera": [
+     {
+      "t": 0,
+      "center": [
+       -106,
+       -12
+      ],
+      "span": 240
+     },
+     {
+      "t": 1,
+      "center": [
+       -100,
+       -18
+      ],
+      "span": 225
+     }
+    ]
+   }
+  },
+  {
+   "composition_id": "RouteTrace",
+   "narration": "The Panama Canal made that voyage about eight thousand nautical miles shorter.",
+   "props": {
+    "places": [
+     {
+      "name": "New York",
+      "at": [
+       -74.0,
+       40.6
+      ],
+      "side": "right"
+     },
+     {
+      "name": "San Francisco",
+      "at": [
+       -122.6,
+       37.7
+      ],
+      "side": "top"
+     }
+    ],
+    "routes": [
+     {
+      "points": [
+       [
+        -74.0,
+        40.6
+       ],
+       [
+        -66,
+        36
+       ],
+       [
+        -52,
+        22
+       ],
+       [
+        -32,
+        2
+       ],
+       [
+        -32,
+        -12
+       ],
+       [
+        -40,
+        -27
+       ],
+       [
+        -53,
+        -41
+       ],
+       [
+        -62,
+        -53
+       ],
+       [
+        -66,
+        -57
+       ],
+       [
+        -76,
+        -57
+       ],
+       [
+        -80,
+        -44
+       ],
+       [
+        -76,
+        -20
+       ],
+       [
+        -86,
+        -6
+       ],
+       [
+        -98,
+        8
+       ],
+       [
+        -112,
+        22
+       ],
+       [
+        -124,
+        33
+       ],
+       [
+        -122.6,
+        37.7
+       ]
+      ],
+      "style": "ghost"
+     },
+     {
+      "points": [
+       [
+        -74.0,
+        40.6
+       ],
+       [
+        -72,
+        32
+       ],
+       [
+        -73.6,
+        23
+       ],
+       [
+        -73.9,
+        19.8
+       ],
+       [
+        -76,
+        16
+       ],
+       [
+        -79.9,
+        9.45
+       ],
+       [
+        -79.75,
+        9.2
+       ],
+       [
+        -79.55,
+        8.9
+       ],
+       [
+        -79.4,
+        7.6
+       ],
+       [
+        -80.6,
+        6.6
+       ],
+       [
+        -83.5,
+        7.2
+       ],
+       [
+        -88,
+        11
+       ],
+       [
+        -96,
+        14.5
+       ],
+       [
+        -107,
+        19
+       ],
+       [
+        -112,
+        22
+       ],
+       [
+        -118,
+        30
+       ],
+       [
+        -122.6,
+        37.7
+       ]
+      ],
+      "draw": [
+       0.04,
+       0.6
+      ]
+     }
+    ],
+    "stat": {
+     "value": 8000,
+     "unit": "nautical miles saved"
+    },
+    "camera": [
+     {
+      "t": 0,
+      "center": [
+       -88,
+       -6
+      ],
+      "span": 200
+     },
+     {
+      "t": 1,
+      "center": [
+       -92,
+       18
+      ],
+      "span": 125
+     }
+    ]
+   }
+  },
+  {
+   "composition_id": "RouteTrace",
+   "narration": "It opened in nineteen fourteen, and runs about eighty two kilometres from deep water to deep water.",
+   "props": {
+    "title": "Opened 1914",
+    "places": [
+     {
+      "name": "Colón",
+      "at": [
+       -79.9,
+       9.36
+      ],
+      "side": "left"
+     },
+     {
+      "name": "Panama City",
+      "at": [
+       -79.52,
+       8.98
+      ],
+      "side": "bottom"
+     }
+    ],
+    "routes": [
+     {
+      "points": [
+       [
+        -80.0,
+        9.8
+       ],
+       [
+        -79.92,
+        9.36
+       ],
+       [
+        -79.8,
+        9.18
+       ],
+       [
+        -79.68,
+        9.12
+       ],
+       [
+        -79.57,
+        8.95
+       ],
+       [
+        -79.45,
+        8.6
+       ]
+      ],
+      "draw": [
+       0.3,
+       0.75
+      ]
+     }
+    ],
+    "highlight": [
+     "Panama"
+    ],
+    "stat": {
+     "value": 82,
+     "unit": "km long"
+    },
+    "camera": [
+     {
+      "t": 0,
+      "center": [
+       -84,
+       14
+      ],
+      "span": 60
+     },
+     {
+      "t": 0.45,
+      "center": [
+       -79.8,
+       9.0
+      ],
+      "span": 9
+     },
+     {
+      "t": 1,
+      "center": [
+       -79.75,
+       9.1
+      ],
+      "span": 6.5
+     }
+    ]
+   }
+  }
+ ]
+}

@@ -1,6 +1,9 @@
 import React from "react";
 import {AbsoluteFill, interpolate, useCurrentFrame} from "remotion";
+import {AnnotatedIllustration} from "./blueprint";
 import {Body, Card, Headline, Rise, useBeat, useEnter, useTheme} from "./layout";
+import {RouteTrace} from "./route";
+import {AtlasStatement, BlueprintStatement} from "./shows";
 import type {SceneProps, SupportedId} from "./types";
 
 const Box: React.FC<{children: React.ReactNode; style?: React.CSSProperties}> = ({children, style}) => {
@@ -35,7 +38,7 @@ const Titled: React.FC<{title?: string; children: React.ReactNode; row?: boolean
 };
 
 /** Big centred statement whose kicker and headline plates take turns holding the accent colour. */
-const Statement: React.FC<{title: string; kicker?: string; scale?: number}> = ({title, kicker, scale = 1.35}) => {
+const PlainStatement: React.FC<{title: string; kicker?: string; scale?: number}> = ({title, kicker, scale = 1.35}) => {
   const theme = useTheme();
   const {active} = useBeat(2);
   const plate = (on: boolean): React.CSSProperties => ({
@@ -58,6 +61,13 @@ const Statement: React.FC<{title: string; kicker?: string; scale?: number}> = ({
       </Rise>
     </Box>
   );
+};
+
+const Statement: React.FC<{title: string; kicker?: string; scale?: number}> = (props) => {
+  const {style} = useTheme();
+  if (style === "blueprint") return <BlueprintStatement {...props} />;
+  if (style === "atlas") return <AtlasStatement {...props} />;
+  return <PlainStatement {...props} />;
 };
 
 const QuoteReveal: React.FC<SceneProps["QuoteReveal"]> = ({quote, attribution}) => (
@@ -232,6 +242,8 @@ const ChapterCard: React.FC<SceneProps["ChapterCard"]> = ({number, title}) => <S
 
 export const SCENES: {[K in SupportedId]: React.FC<SceneProps[K]>} = {
   ColdOpen: Statement,
+  RouteTrace,
+  AnnotatedIllustration,
   ChapterCard,
   QuoteReveal,
   Outro: Statement,
@@ -264,7 +276,7 @@ export const Background: React.FC = () => {
   );
 };
 
-/** The show's scene change: an accent sheet that sweeps off to the left. */
+/** The plain show's scene change: an accent sheet that sweeps off to the left. */
 export const Transition: React.FC = () => {
   const theme = useTheme();
   const frame = useCurrentFrame();

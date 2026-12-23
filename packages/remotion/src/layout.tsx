@@ -1,6 +1,7 @@
 import type {ShowBible} from "@contentos/contracts";
 import React, {createContext, useContext} from "react";
 import {interpolate, spring, useCurrentFrame, useVideoConfig} from "remotion";
+import {styleOf, type VisualStyle} from "./style";
 
 export type Theme = ShowBible["palette"] & {
   headline: string;
@@ -8,6 +9,7 @@ export type Theme = ShowBible["palette"] & {
   headlinePx: number;
   bodyPx: number;
   portrait: boolean;
+  style: VisualStyle;
   /** Content box inside the safe area, in pixels. */
   box: {left: number; top: number; width: number; height: number};
 };
@@ -27,6 +29,7 @@ export const makeTheme = (bible: ShowBible, width: number, height: number): Them
     headlinePx: bible.typography.headline_min_px,
     bodyPx: bible.typography.body_min_px,
     portrait,
+    style: styleOf(bible),
     box: {
       left: width * inset.left,
       top: height * inset.top,
