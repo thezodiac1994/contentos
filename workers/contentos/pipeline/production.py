@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import subprocess
 import tempfile
 from dataclasses import replace
 from pathlib import Path
@@ -53,8 +54,6 @@ def _cut(ctx: Context, video_id=None) -> SceneManifest:
 
 
 def _probe(path: Path) -> tuple[int, int, float]:
-    import subprocess
-
     out = subprocess.run(
         ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
          "stream=width,height:format=duration", "-of", "json", str(path)],

@@ -56,6 +56,9 @@ importers:
       json-schema-to-typescript:
         specifier: ^15.0.4
         version: 15.0.4
+      typescript:
+        specifier: ^5.8.2
+        version: 5.9.3
 
   packages/remotion:
     dependencies:

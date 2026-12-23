@@ -1,7 +1,18 @@
 # ContentOS
 
-Milestone 1: the foundation, the offline quality lab, and the packaging and script steps. Nothing calls a
-paid API unless you put a key in the environment; nothing talks to YouTube or deploys anything. The spec is `ARCHITECTURE.md` in the project library.
+Milestone 1: a topic with sources becomes a mastered episode and one Short, uploaded as unlisted. Nothing calls
+a paid API unless you put a key in the environment, and nothing talks to YouTube until you connect a channel
+(`docs/youtube-setup.md`). There is no real speech provider yet: narration is an offline placeholder voice.
+The spec is `ARCHITECTURE.md` in the project library.
+
+## Run it all
+
+```bash
+make setup
+make e2e     # fictional topic -> episode + Short on a fake YouTube, files in data/e2e (about 5 minutes)
+make test    # type-check, schema tests, unit tests, media checks and the end-to-end acceptance tests
+make worker  # the real queue worker; resumes where it stopped
+```
 
 ## Layout
 
@@ -10,9 +21,12 @@ paid API unless you put a key in the environment; nothing talks to YouTube or de
 | `db/migrations/` | `0001` is Appendix A of the spec; `0002` adds what labelling needs |
 | `packages/contracts/` | JSON Schemas and the generated TypeScript (`make contracts` also writes the Pydantic types) |
 | `workers/contentos/router/` | ModelRouter: reservations, spend caps, checkpointed results, Anthropic and OpenAI adapters |
-| `workers/contentos/pipeline/` | State machine, leases, resumable steps, critique loops, the step handlers up to voicing |
+| `workers/contentos/pipeline/` | State machine, the step handlers up to upload, the asset ledger and the worker process |
 | `workers/contentos/quality/` | The quality lab: checks, judges, labels, calibration |
-| `apps/api/` | The labelling page |
+| `workers/contentos/media/`, `packages/remotion/` | Voice interface, mastering, Shorts selection and the compositions |
+| `workers/contentos/youtube/` | Resumable unlisted uploads and channel authorization |
+| `workers/contentos/ops/`, `apps/web/` | Telegram alerts and the phone home screen |
+| `apps/api/` | The labelling page and the home screen's API |
 | `shows/placeholder-show/` | A fictional show bible. No niche has been chosen |
 | `policies/` | Price book, profiles, brand-safety word lists, candidate subjects |
 | `infra/` | Compose file for development and a local Postgres helper |
