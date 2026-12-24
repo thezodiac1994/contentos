@@ -15,6 +15,13 @@ export interface Alert {
     score: number;
     threshold: number;
   }[];
+  critique_feedback?: {
+    kind: string;
+    label: string;
+    score: number;
+    threshold: number;
+    lines: string[];
+  }[];
   status: "open" | "actioned" | "expired";
   actions: {
     action: "approve" | "retry" | "kill" | "pause_channel" | "undo";

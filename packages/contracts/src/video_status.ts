@@ -43,6 +43,13 @@ export interface VideoStatus {
     score: number;
     threshold: number;
   }[];
+  critique_feedback?: {
+    kind: string;
+    label: string;
+    score: number;
+    threshold: number;
+    lines: string[];
+  }[];
   privacy: "not_uploaded" | "unlisted" | "public" | "private";
   publish_slot_at: string | null;
   updated_at: string;

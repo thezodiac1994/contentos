@@ -27,6 +27,17 @@ class FailedBar(BaseModel):
     threshold: float
 
 
+class CritiqueFeedbackItem(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    kind: constr(min_length=1)
+    label: constr(min_length=1)
+    score: float
+    threshold: float
+    lines: list[str]
+
+
 class Status(Enum):
     open = 'open'
     actioned = 'actioned'
@@ -62,6 +73,7 @@ class Alert(BaseModel):
     title: constr(min_length=1)
     body: str
     failed_bars: list[FailedBar] | None = None
+    critique_feedback: list[CritiqueFeedbackItem] | None = None
     status: Status
     actions: list[Action]
     created_at: AwareDatetime

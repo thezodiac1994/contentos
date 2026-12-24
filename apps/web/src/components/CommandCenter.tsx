@@ -7,7 +7,9 @@ import {
   AlertTriangle,
   Bell,
   CheckCircle2,
+  ChevronDown,
   Clock,
+  Copy,
   DollarSign,
   Film,
   Home,
@@ -84,6 +86,72 @@ function formatBarScore(value: number): string {
   return Number.isInteger(value) ? String(value) : String(Number(value.toFixed(2)));
 }
 
+type CritiqueFeedbackSections =
+  | BreakerCardItem["critique_feedback"]
+  | HomeVideoItem["critique_feedback"];
+
+function formatCritiqueCopyText(sections: NonNullable<CritiqueFeedbackSections>): string {
+  return sections
+    .map((section) => {
+      const header = `${section.label} (${formatBarScore(section.score)} / ${formatBarScore(section.threshold)})`;
+      if (!section.lines.length) {
+        return header;
+      }
+      return [header, ...section.lines.map((line) => `  ${line}`)].join("\n");
+    })
+    .join("\n\n");
+}
+
+function ExpandableCritiqueFeedback({ sections }: { sections?: CritiqueFeedbackSections }) {
+  const [copied, setCopied] = React.useState(false);
+  const preRef = React.useRef<HTMLPreElement>(null);
+
+  if (!sections?.length) return null;
+
+  const copyText = formatCritiqueCopyText(sections);
+
+  async function copyFeedback() {
+    try {
+      await navigator.clipboard.writeText(copyText);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      preRef.current?.closest("details")?.setAttribute("open", "");
+      const range = document.createRange();
+      range.selectNodeContents(preRef.current!);
+      const sel = window.getSelection();
+      sel?.removeAllRanges();
+      sel?.addRange(range);
+    }
+  }
+
+  return (
+    <details className="group mt-2">
+      <summary className="cursor-pointer list-none text-xs font-medium text-rose-100/90 [&::-webkit-details-marker]:hidden">
+        <span className="inline-flex items-center gap-1.5">
+          <ChevronDown className="h-3.5 w-3.5 shrink-0 text-rose-300 transition-transform group-open:rotate-180" />
+          Full critique
+          <span className="font-normal text-rose-200/70">({sections.length} checks)</span>
+        </span>
+      </summary>
+      <div className="mt-2 flex flex-col gap-2">
+        <div className="flex justify-end">
+          <Button type="button" variant="secondary" size="sm" onClick={copyFeedback}>
+            <Copy className="h-3.5 w-3.5" />
+            {copied ? "Copied" : "Copy feedback"}
+          </Button>
+        </div>
+        <pre
+          ref={preRef}
+          className="max-h-72 overflow-auto whitespace-pre-wrap rounded-lg border border-rose-800/40 bg-zinc-950/80 p-2.5 font-mono text-[11px] leading-relaxed text-rose-50/95 select-all"
+        >
+          {copyText}
+        </pre>
+      </div>
+    </details>
+  );
+}
+
 function FailedBars({
   bars,
 }: {
@@ -104,6 +172,21 @@ function FailedBars({
         </li>
       ))}
     </ul>
+  );
+}
+
+function HoldCritiqueDetails({
+  bars,
+  feedback,
+}: {
+  bars?: BreakerCardItem["failed_bars"] | HomeVideoItem["failed_bars"];
+  feedback?: CritiqueFeedbackSections;
+}) {
+  return (
+    <>
+      <FailedBars bars={bars} />
+      <ExpandableCritiqueFeedback sections={feedback} />
+    </>
   );
 }
 
@@ -497,7 +580,10 @@ export function CommandCenter({
                           {breaker.title}
                         </CardTitle>
                         <CardDescription className="text-zinc-300">{breaker.body}</CardDescription>
-                        <FailedBars bars={breaker.failed_bars} />
+                        <HoldCritiqueDetails
+                          bars={breaker.failed_bars}
+                          feedback={breaker.critique_feedback}
+                        />
                       </CardHeader>
                       <CardFooter className="grid grid-cols-2 gap-2 pt-2 sm:flex sm:flex-wrap">
                         {visibleActions.map((act) => {
@@ -980,7 +1066,7 @@ function VideoCard({
                 Held ({video.hold}): {video.hold_reason ?? "Waiting on triage"}
               </span>
             </div>
-            <FailedBars bars={video.failed_bars} />
+            <HoldCritiqueDetails bars={video.failed_bars} feedback={video.critique_feedback} />
           </div>
         ) : (
           showCleanSoak && (
