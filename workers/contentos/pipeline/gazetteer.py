@@ -90,7 +90,7 @@ class Gazetteer:
 
 def record() -> dict:
     """The ledger columns for the data file, verified only if it is the file the record describes."""
-    data = json.loads(PROVENANCE.read_text())
+    data = json.loads(PROVENANCE.read_text(encoding="utf-8"))
     intact = hashlib.sha256(PLACES.read_bytes()).hexdigest() == data["sha256"]
     data.pop("source_files", None)
     data["status"] = "verified" if intact else "pending"
@@ -101,12 +101,12 @@ def record() -> dict:
 def natural_earth() -> Gazetteer:
     if record()["status"] != "verified":
         raise RuntimeError("the gazetteer file does not match its provenance record")
-    return Gazetteer([Place(*row) for row in json.loads(PLACES.read_text())["places"]])
+    return Gazetteer([Place(*row) for row in json.loads(PLACES.read_text(encoding="utf-8"))["places"]])
 
 
 def build(source_dir: Path) -> None:
     rows = []
-    towns, features = (json.loads((source_dir / n).read_text())["features"] for n in SOURCES)
+    towns, features = (json.loads((source_dir / n).read_text(encoding="utf-8"))["features"] for n in SOURCES)
     for f in towns:
         p = f["properties"]
         rows.append([p["name"], p.get("adm0name") or "", p.get("adm1name") or "", round(p["longitude"], 4),
