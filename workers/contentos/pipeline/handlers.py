@@ -4,6 +4,7 @@ Nothing here knows about a niche: a channel differs only by its show bible and i
 """
 from __future__ import annotations
 
+import logging
 from collections import Counter
 from pathlib import Path
 from typing import Annotated, Literal, NamedTuple
@@ -14,11 +15,16 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from contentos.pipeline import diagrams, gazetteer, manifest, thumbnails
 from contentos.pipeline.critique import MAX_LOOP, Verdict, decide, draft_position, position_of, record, revision_of
 from contentos.pipeline.machine import Advance, BrandSafetyBlock, Context, QualityFloor
+from contentos.pipeline.retained import (
+    draft_from_scenes, packet_script_accepted, previous_draft_from_retained, retained_script,
+    store_accepted_script,
+)
 from contentos.quality import gold, lint, originality, text, thumbnail, visual
 from contentos.storage import LocalObjectStore, ObjectStore
 from contentos.quality.checks import NATURALNESS_PERCENTILE, PASS_MARKS
 from contentos.quality.judge import GripReport, PackagingReport, Score, UniquenessReport
 
+log = logging.getLogger("contentos.pipeline")
 MIN_SOURCES = 5
 MIN_FAMILIES = 5
 SCRIPT_MARK = 78
@@ -263,8 +269,15 @@ class Pipeline:
             verdicts.append(Verdict("uniqueness", report.score, PASS_MARKS["uniqueness"], passed,
                                     [] if passed else [{"closest": report.closest, "additions": report.additions}]))
         record(ctx.conn, video_id, position, verdicts)
-        advance = decide(ctx.conn, position, verdicts, on_pass="mastering" if short else "scripting",
-                         on_revise="packaging")
+        approved = ctx.video.get("quality_floor_approved_at") is not None
+        if approved:
+            failed = [f"{v.kind} {v.score:g}/{v.threshold:g}" for v in verdicts if not v.passed]
+            log.info("video %s packaging checks advisory after Approve%s", video_id,
+                     f": {', '.join(failed)}" if failed else "")
+            advance = Advance("mastering" if short else "scripting")
+        else:
+            advance = decide(ctx.conn, position, verdicts, on_pass="mastering" if short else "scripting",
+                             on_revise="packaging")
         if advance.to_state != "packaging":
             ctx.conn.execute("UPDATE packaging_variants SET is_selected = true WHERE id = %s AND revision = %s",
                              (winner["id"], revision))
@@ -282,10 +295,16 @@ class Pipeline:
         chosen = ctx.conn.execute(
             "SELECT title, thumbnail_text, concept FROM packaging_variants WHERE video_id = %s AND is_selected",
             (video_id,)).fetchone()
-        previous = ctx.conn.execute(
-            "SELECT composition_id, narration, props, citations FROM scenes WHERE video_id = %s AND revision = "
-            "(SELECT max(revision) FROM scenes WHERE video_id = %s AND revision < %s) ORDER BY scene_no",
-            (video_id, video_id, revision)).fetchall()
+        previous_revision = ctx.conn.execute(
+            "SELECT max(revision) AS r FROM scenes WHERE video_id = %s AND revision < %s",
+            (video_id, revision)).fetchone()["r"]
+        retained = retained_script(ctx.conn, video_id)
+        if retained and (revision > 0 or previous_revision is not None):
+            previous_draft = previous_draft_from_retained(retained)
+        elif previous_revision is not None:
+            previous_draft = draft_from_scenes(ctx.conn, video_id, previous_revision)
+        else:
+            previous_draft = []
         allowed = list(LongFormComposition.__args__)
         payload = {
             "show": {**bible["persona"], "name": bible["show"]["name"],
@@ -296,8 +315,10 @@ class Pipeline:
             "compositions": {c: {"family": FAMILY[c], "props": diagrams.draft_schema(c)} for c in allowed},
             "target_words": round(bible["target_wpm"] * self.target_minutes),
             "faults": _faults(ctx, "script", position), "revision": revision,
-            "previous_draft": [{**p, "props": diagrams.as_draft(p["composition_id"], p["props"])} for p in previous],
+            "previous_draft": previous_draft,
         }
+        if previous_draft and retained and retained.get("thesis"):
+            payload["previous_thesis"] = retained["thesis"]
         return ModelInput("scene_script", payload, Draft)
 
     def scripting(self, ctx: Context) -> Advance:
@@ -305,6 +326,8 @@ class Pipeline:
         bible, topic = _show(ctx), _topic(ctx)
         request = self.script_request(ctx)
         revision = request.payload["revision"]
+        if request.payload["previous_draft"] and retained_script(ctx.conn, video_id):
+            log.info("video %s rewrite starts from retained base", video_id)
         draft = ctx.router.run(request.task, request.payload, output=request.output, video_id=video_id,
                                topic_id=ctx.video["topic_id"])
         with ctx.conn.transaction():
@@ -326,6 +349,9 @@ class Pipeline:
         ctx.step("thesis", {"revision": revision}, lambda: {"thesis": draft.thesis})
         ctx.step("calculations", {"revision": revision}, lambda: {
             str(n): [c.model_dump() for c in s.calculations] for n, s in enumerate(draft.scenes, 1)})
+        # A pasted packet stays the retained base. A later model rewrite must not replace the cleanup.
+        if not packet_script_accepted(ctx.conn, video_id):
+            store_accepted_script(ctx.conn, video_id, draft.model_dump(mode="json"))
         return Advance("script_critique")
 
     def script_critique(self, ctx: Context) -> Advance:
@@ -344,16 +370,20 @@ class Pipeline:
                  for surface, words in (("narration", s["narration"]),
                                         ("on_screen", " ".join(manifest.visible_text(s["composition_id"], s["props"]))))
                  for hit in lint.hits(words, surface)]
+        approved = ctx.video.get("quality_floor_approved_at") is not None
         if found:
             _block_on_lint(ctx, position, found, "script", SCRIPT_MARK)
             return Advance("scripting")
 
         if untraced := self._diagram_faults(ctx, topic, scenes, cut["revision"]):
             record(ctx.conn, video_id, position, [Verdict("script", 0, SCRIPT_MARK, False, untraced)])
-            if position[1] >= MAX_LOOP:
+            if approved:
+                log.info("video %s untraceable figures advisory after Approve: %s", video_id, untraced[:3])
+            elif position[1] >= MAX_LOOP:
                 raise QualityFloor(f"maps or figures still untraceable after {MAX_LOOP} rewrites: "
                                    f"{'; '.join(untraced[:3])}")
-            return Advance("scripting")  # not worth paying a judge for
+            else:
+                return Advance("scripting")  # not worth paying a judge for
 
         def judge(task, payload, output):
             return ctx.router.run(task, payload, output=output, video_id=video_id)
@@ -394,6 +424,12 @@ class Pipeline:
                     [f"leaves at {e.at_s:g}s: {e.why}" for e in early]),
         ]
         record(ctx.conn, video_id, position, verdicts)
+        if approved:
+            failed = [f"{v.kind} {v.score:g}/{v.threshold:g}" for v in verdicts if not v.passed]
+            log.info("video %s quality checks advisory after Approve%s", video_id,
+                     f": {', '.join(failed)}" if failed else "")
+            return Advance("voicing", {"script_embedding": str(
+                originality.embed_document(script, self.embed).tolist())})
         advance = decide(ctx.conn, position, verdicts, on_pass="voicing", on_revise="scripting")
         if advance.to_state == "voicing":
             advance.updates["script_embedding"] = str(originality.embed_document(script, self.embed).tolist())

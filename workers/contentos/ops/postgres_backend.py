@@ -450,9 +450,12 @@ class PostgresOpsBackend:
                             )
                         machine.retry(conn, video_id)
                         result_label = "Approved"
+                    elif breaker == "quality_floor":
+                        machine.approve_quality_floor(conn, video_id)
+                        result_label = "Approved (score accepted)"
                     else:
                         machine.retry(conn, video_id)
-                        result_label = "Approved (score accepted)"
+                        result_label = "Approved"
                 else:
                     result_label = "Approved"
             else:

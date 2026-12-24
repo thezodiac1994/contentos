@@ -23,7 +23,8 @@ def concepts():
 
 
 def draft(request_item):
-    payload = json.loads(request_item["prompt"].split("\n\nInput:\n")[1])
+    raw = request_item["prompt"].split("\n\nInput:\n")[1]
+    payload = json.loads(raw[: raw.rfind("}") + 1])
     return {"thesis": "A pasted thesis.", "scenes": scenes("pasted", [s["url"] for s in payload["sources"]])}
 
 

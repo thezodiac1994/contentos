@@ -17,6 +17,7 @@ from pydantic import ValidationError
 from contentos import db
 from contentos.pipeline.handlers import ModelInput, Pipeline
 from contentos.pipeline.machine import Context, QualityFloor
+from contentos.pipeline.retained import store_accepted_script
 from contentos.router.router import packet_hash, system_prompt
 from contentos.router.tasks import TASKS
 
@@ -49,12 +50,18 @@ def _request(conn: psycopg.Connection, video: dict, step: str, pipeline: Pipelin
 
 def build_prompt(request: ModelInput, input_hash: str) -> str:
     envelope = json.dumps({"step": request.task, "input_id": input_hash[:INPUT_ID_CHARS], "output": "OBJECT"})
-    return (
+    prompt = (
         f"{system_prompt(TASKS[request.task], request.output)}\n\n"
         "Wrap your answer. The one JSON object you reply with is exactly this, with \"OBJECT\" replaced by the "
         f"object that matches the schema above, and step and input_id copied unchanged:\n{envelope}\n\n"
         f"Input:\n{json.dumps(request.payload, sort_keys=True, ensure_ascii=False, default=str)}"
     )
+    if request.task == "scene_script" and request.payload.get("previous_draft"):
+        prompt += (
+            "\n\nThe previous accepted script is in previous_draft. Keep that content, including any "
+            "figure cleanup and hook fixes, unless this prompt's faults or other fields require a change."
+        )
+    return prompt
 
 
 def _parse(text: str, request: ModelInput, input_hash: str) -> dict:
@@ -156,6 +163,8 @@ class GeminiIntake:
                 (video["topic_id"], video_id, step, input_hash, build_prompt(request, input_hash), Jsonb(output)))
             if stored.rowcount != 1:
                 raise PacketError("a packet for this input was already used", 409)
+            if step == "scene_script":
+                store_accepted_script(conn, video_id, output)
             hold = _wake(conn, video)
         return {"video_id": str(video_id), "step": step, "input_id": input_hash[:INPUT_ID_CHARS], "hold_reason": hold}
 
