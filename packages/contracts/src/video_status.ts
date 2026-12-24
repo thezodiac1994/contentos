@@ -37,6 +37,12 @@ export interface VideoStatus {
     | "Killed";
   hold: ("provenance" | "brand_safety_or_claim" | "spend_cap" | "quality_floor" | "structural_approval") | null;
   hold_reason: string | null;
+  failed_bars?: {
+    kind: string;
+    label: string;
+    score: number;
+    threshold: number;
+  }[];
   privacy: "not_uploaded" | "unlisted" | "public" | "private";
   publish_slot_at: string | null;
   updated_at: string;
