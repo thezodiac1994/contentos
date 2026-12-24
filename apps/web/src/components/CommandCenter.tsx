@@ -73,6 +73,10 @@ function formatPacificTime(iso: string | null | undefined): string {
   }).format(d)} PT`;
 }
 
+function formatScore(value: number): string {
+  return Number.isInteger(value) ? String(value) : value.toFixed(1);
+}
+
 function formatDuration(seconds: number | null | undefined): string {
   if (!seconds || seconds <= 0) return "--:--";
   const m = Math.floor(seconds / 60);
@@ -470,6 +474,23 @@ export function CommandCenter({
                           {breaker.title}
                         </CardTitle>
                         <CardDescription className="text-zinc-300">{breaker.body}</CardDescription>
+                        {breaker.failed_checks && breaker.failed_checks.length > 0 && (
+                          <ul className="mt-2 flex flex-col gap-1.5" aria-label="Failed checks">
+                            {breaker.failed_checks.map((check) => (
+                              <li
+                                key={check.kind}
+                                className="flex items-baseline justify-between gap-3 rounded-lg border border-rose-900/60 bg-rose-950/40 px-2.5 py-1.5 text-xs"
+                              >
+                                <span className="font-medium text-rose-100">{check.label}</span>
+                                <span className="shrink-0 tabular-nums text-rose-50">
+                                  <span className="text-rose-200">{formatScore(check.score)}</span>
+                                  <span className="px-1.5 text-rose-400">/</span>
+                                  <span>{formatScore(check.threshold)}</span>
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
                       </CardHeader>
                       <CardFooter className="grid grid-cols-2 gap-2 pt-2 sm:flex sm:flex-wrap">
                         {visibleActions.map((act) => {

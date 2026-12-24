@@ -16,6 +16,47 @@ from contentos.ops.postgres_store import PostgresOpsStore
 from contentos.ops.service import DigestSnapshot, FactoryStatusSnapshot, SpendSnapshot
 from contentos.pipeline import machine
 
+CHECK_LABELS = {
+    "script": "Script",
+    "hook_alignment": "Hook",
+    "originality": "Originality",
+    "naturalness": "Naturalness",
+    "grip": "Grip",
+    "packaging": "Packaging",
+    "uniqueness": "Uniqueness",
+    "voice": "Voice",
+}
+
+
+def failed_checks_for(conn, video_id) -> list[dict]:
+    """Latest failed critique rows for a held video: score and the bar that was missed."""
+    if video_id is None:
+        return []
+    latest = conn.execute(
+        "SELECT retry_round, loop_no FROM critique_runs WHERE video_id = %s "
+        "ORDER BY retry_round DESC, loop_no DESC LIMIT 1",
+        (video_id,),
+    ).fetchone()
+    if not latest:
+        return []
+    rows = conn.execute(
+        "SELECT kind::text AS kind, total_score, threshold, notes FROM critique_runs "
+        "WHERE video_id = %s AND retry_round = %s AND loop_no = %s AND NOT passed ORDER BY kind",
+        (video_id, latest["retry_round"], latest["loop_no"]),
+    ).fetchall()
+    checks = []
+    for row in rows:
+        notes = row["notes"] if isinstance(row["notes"], list) else []
+        checks.append({
+            "kind": row["kind"],
+            "label": CHECK_LABELS.get(row["kind"], row["kind"].replace("_", " ").title()),
+            "score": float(row["total_score"]),
+            "threshold": float(row["threshold"]),
+            "notes": [n if isinstance(n, str) else str(n) for n in notes],
+        })
+    return checks
+
+
 STATE_TO_STAGE: dict[str, VideoStage] = {
     "queued": "Packaging",
     "packaging": "Packaging",
@@ -394,9 +435,12 @@ class PostgresOpsBackend:
                             )
                         machine.retry(conn, video_id)
                         result_label = "Approved"
+                    elif breaker == "quality_floor":
+                        machine.approve_quality_floor(conn, video_id)
+                        result_label = "Approved (score accepted)"
                     else:
                         machine.retry(conn, video_id)
-                        result_label = "Approved (score accepted)"
+                        result_label = "Approved"
                 else:
                     result_label = "Approved"
             else:
@@ -514,6 +558,7 @@ class PostgresOpsBackend:
                         "actioned_result": r["action"],
                         "actioned_at": r["actioned_at"].isoformat() if r["actioned_at"] else None,
                         "actioned_by": r["actor"],
+                        "failed_checks": failed_checks_for(conn, r["video_id"]) if r["status"] == "open" else [],
                     }
                 )
 

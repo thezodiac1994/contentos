@@ -39,6 +39,17 @@ class Action(BaseModel):
     token: constr(min_length=16, max_length=48)
 
 
+class FailedCheck(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    kind: constr(min_length=1)
+    label: constr(min_length=1)
+    score: float
+    threshold: float
+    notes: list[str] | None = None
+
+
 class Alert(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
@@ -59,3 +70,4 @@ class Alert(BaseModel):
     actioned_result: str | None = None
     actioned_at: AwareDatetime | None = None
     actioned_by: str | None = None
+    failed_checks: list[FailedCheck] | None = None

@@ -150,6 +150,24 @@
           "type": "null"
         }
       ]
+    },
+    "failed_checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "kind": { "type": "string", "minLength": 1 },
+          "label": { "type": "string", "minLength": 1 },
+          "score": { "type": "number" },
+          "threshold": { "type": "number" },
+          "notes": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        },
+        "required": ["kind", "label", "score", "threshold"]
+      }
     }
   },
   "required": [

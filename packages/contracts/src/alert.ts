@@ -20,4 +20,11 @@ export interface Alert {
   actioned_result?: string | null;
   actioned_at?: string | null;
   actioned_by?: string | null;
+  failed_checks?: {
+    kind: string;
+    label: string;
+    score: number;
+    threshold: number;
+    notes?: string[];
+  }[];
 }

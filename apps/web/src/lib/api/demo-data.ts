@@ -103,6 +103,29 @@ export function createInitialDemoData(): HomeCommandCenterData {
         delivered_at: "2026-12-23T05:15:03Z",
         is_strike_freeze: false,
       },
+      {
+        id: "7f4b1a02-4444-4c21-9b0a-000000000004",
+        dedupe_key: "hold:quality_floor:jet-engine-04",
+        breaker: "quality_floor",
+        channel_id: "c1000000-0000-4000-8000-000000000001",
+        channel_name: "KestrelAtlas",
+        video_id: "v1000000-0000-4000-8000-000000000004",
+        title: "Why a Quiet Engine Can Still Pass",
+        body: "Three drafts failed: script, hook_alignment.",
+        status: "open",
+        actions: [
+          { action: "approve", token: "tok_demo_approve_engine_0009" },
+          { action: "retry", token: "tok_demo_retry_engine_000010" },
+          { action: "kill", token: "tok_demo_kill_engine_0000011" },
+        ],
+        created_at: "2026-12-23T06:02:00Z",
+        delivered_at: "2026-12-23T06:02:03Z",
+        is_strike_freeze: false,
+        failed_checks: [
+          { kind: "script", label: "Script", score: 74, threshold: 78 },
+          { kind: "hook_alignment", label: "Hook", score: 76, threshold: 80 },
+        ],
+      },
     ],
     todays_videos: [
       {

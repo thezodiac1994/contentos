@@ -240,10 +240,61 @@ GENERATOR_FOR = {"packaging_critique": "packaging", "script_critique": "scriptin
 def retry(conn: psycopg.Connection, video_id) -> None:
     """A person's Retry: clear the hold and, after failed drafts, go back to write a new round."""
     with conn.transaction():
-        video = conn.execute("UPDATE videos SET hold = NULL, hold_reason = NULL WHERE id = %s RETURNING state",
-                             (video_id,)).fetchone()
+        video = conn.execute(
+            "UPDATE videos SET hold = NULL, hold_reason = NULL, quality_floor_approved_at = NULL "
+            "WHERE id = %s RETURNING state",
+            (video_id,)).fetchone()
         conn.execute("DELETE FROM job_steps WHERE video_id = %s AND (step LIKE 'retry:%%' OR status <> 'succeeded')",
                      (video_id,))
         conn.execute("DELETE FROM render_jobs WHERE video_id = %s AND status <> 'succeeded'", (video_id,))
         if video["state"] in GENERATOR_FOR:
             conn.execute("UPDATE videos SET state = %s WHERE id = %s", (GENERATOR_FOR[video["state"]], video_id))
+
+
+NEXT_AFTER_QUALITY_APPROVE = {
+    "packaging_critique": {"long_form": "scripting", "trending_short": "scripting", "derivative_short": "mastering"},
+    "script_critique": {"long_form": "voicing", "trending_short": "voicing"},
+    "scripting": {"long_form": "script_critique", "trending_short": "script_critique"},
+    "packaging": {"long_form": "packaging_critique", "trending_short": "packaging_critique",
+                  "derivative_short": "packaging_critique"},
+}
+
+
+def approve_quality_floor(conn: psycopg.Connection, video_id) -> None:
+    """A person's Approve on breaker 4: keep the current draft and advance; later checks stay advisory."""
+    from contentos.pipeline.gazetteer import natural_earth
+    from contentos.pipeline.retained import materialize_retained_script, retained_script
+
+    with conn.transaction():
+        video = conn.execute(
+            "UPDATE videos SET hold = NULL, hold_reason = NULL, quality_floor_approved_at = now() "
+            "WHERE id = %s RETURNING *",
+            (video_id,)).fetchone()
+        conn.execute("DELETE FROM job_steps WHERE video_id = %s AND (step LIKE 'retry:%%' OR status <> 'succeeded')",
+                     (video_id,))
+        bible = conn.execute("SELECT bible FROM show_bible_versions WHERE id = %s",
+                             (video["show_bible_version_id"],)).fetchone()
+        wpm = float((bible["bible"] if bible else {}).get("target_wpm") or 150)
+        if video["state"] in ("scripting", "script_critique") and retained_script(conn, video_id):
+            materialize_retained_script(conn, video, natural_earth(), wpm)
+        if video["state"] == "packaging_critique":
+            _select_latest_packaging(conn, video_id)
+        nxt = NEXT_AFTER_QUALITY_APPROVE.get(video["state"], {}).get(video["kind"])
+        if nxt:
+            conn.execute("UPDATE videos SET state = %s WHERE id = %s", (nxt, video_id))
+            log.info("video %s quality floor approved; advancing to %s", video_id, nxt)
+
+
+def _select_latest_packaging(conn: psycopg.Connection, video_id) -> None:
+    latest = conn.execute(
+        "SELECT max(revision) AS r FROM packaging_variants WHERE video_id = %s", (video_id,)).fetchone()["r"]
+    if latest is None:
+        return
+    winner = conn.execute(
+        "SELECT id, title FROM packaging_variants WHERE video_id = %s AND revision = %s "
+        "ORDER BY weighted_score DESC NULLS LAST, variant_no LIMIT 1", (video_id, latest)).fetchone()
+    if not winner:
+        return
+    conn.execute("UPDATE packaging_variants SET is_selected = false WHERE video_id = %s", (video_id,))
+    conn.execute("UPDATE packaging_variants SET is_selected = true WHERE id = %s", (winner["id"],))
+    conn.execute("UPDATE videos SET title = %s WHERE id = %s", (winner["title"], video_id))
