@@ -7,8 +7,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 import subprocess
+import sys
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -70,13 +72,49 @@ def style_of(bible: dict) -> str:
     return "plain" if blueprint == atlas else "blueprint" if blueprint > atlas else "atlas"
 
 
+def _font_file_fc_match(name: str) -> tuple[str, Path] | None:
+    """Resolve `name` via fontconfig, matching CSS Regular."""
+    found = subprocess.run(["fc-match", "-f", "%{family}\n%{file}", f"{name}:style=Regular"],
+                           capture_output=True, text=True, check=True).stdout.split("\n")
+    if name.lower() in (f.lower() for f in found[0].split(",")):
+        return name, Path(found[1])
+    return None
+
+
+def _font_file_windows(name: str) -> tuple[str, Path] | None:
+    """Resolve `name` from the system Fonts folder via the registry (no fontconfig)."""
+    import winreg
+
+    fonts_dir = Path(os.environ.get("SystemRoot", os.environ.get("WINDIR", r"C:\Windows"))) / "Fonts"
+    reg_path = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts"
+    regular: Path | None = None
+    plain: Path | None = None
+    fam_low = name.lower()
+    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, reg_path) as key:
+        for i in range(winreg.QueryInfoKey(key)[1]):
+            label, filename, _ = winreg.EnumValue(key, i)
+            for suffix in (" (TrueType)", " (OpenType)"):
+                if label.endswith(suffix):
+                    label = label[: -len(suffix)]
+                    break
+            low = label.lower()
+            path = fonts_dir / filename
+            if low == f"{fam_low} regular":
+                regular = path
+            elif low == fam_low:
+                plain = path
+    for path in (regular, plain):
+        if path is not None and path.is_file():
+            return name, path
+    return None
+
+
 def _font_file(family: str) -> tuple[str, Path]:
     """The installed font the renderer draws `family` with: itself, or the CSS fallback."""
+    lookup = _font_file_windows if sys.platform == "win32" else _font_file_fc_match
     for name in (family, FALLBACK_FONT):
-        found = subprocess.run(["fc-match", "-f", "%{family}\n%{file}", f"{name}:style=Regular"],
-                               capture_output=True, text=True, check=True).stdout.split("\n")
-        if name.lower() in (f.lower() for f in found[0].split(",")):
-            return name, Path(found[1])
+        if found := lookup(name):
+            return found
     raise ProvenanceError(f"neither {family} nor the fallback font {FALLBACK_FONT} is installed")
 
 
