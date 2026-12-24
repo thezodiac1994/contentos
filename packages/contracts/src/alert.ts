@@ -9,6 +9,12 @@ export interface Alert {
   video_id: string | null;
   title: string;
   body: string;
+  failed_bars?: {
+    kind: string;
+    label: string;
+    score: number;
+    threshold: number;
+  }[];
   status: "open" | "actioned" | "expired";
   actions: {
     action: "approve" | "retry" | "kill" | "pause_channel" | "undo";

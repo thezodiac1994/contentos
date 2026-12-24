@@ -56,6 +56,16 @@ class Hold(Enum):
     structural_approval = 'structural_approval'
 
 
+class FailedBar(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    kind: constr(min_length=1)
+    label: constr(min_length=1)
+    score: float
+    threshold: float
+
+
 class Privacy(Enum):
     not_uploaded = 'not_uploaded'
     unlisted = 'unlisted'
@@ -82,6 +92,7 @@ class VideoStatus(BaseModel):
     stage: Stage
     hold: Hold | None
     hold_reason: str | None
+    failed_bars: list[FailedBar] | None = None
     privacy: Privacy
     publish_slot_at: AwareDatetime | None
     updated_at: AwareDatetime
