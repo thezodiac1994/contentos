@@ -60,6 +60,25 @@ export function createInitialDemoData(): HomeCommandCenterData {
           { kind: "script", label: "script", score: 76, threshold: 78 },
           { kind: "hook_alignment", label: "hook alignment", score: 78, threshold: 80 },
         ],
+        critique_feedback: [
+          {
+            kind: "script",
+            label: "script",
+            score: 76,
+            threshold: 78,
+            lines: [
+              "hook opens with a passive clause",
+              "citations missing on scene 4",
+            ],
+          },
+          {
+            kind: "hook_alignment",
+            label: "hook alignment",
+            score: 78,
+            threshold: 80,
+            lines: ["the promise is first addressed at 22s; it must be by 15s"],
+          },
+        ],
         status: "open",
         actions: [
           { action: "approve", token: "tok_demo_approve_canal_00009" },
@@ -141,6 +160,25 @@ export function createInitialDemoData(): HomeCommandCenterData {
         failed_bars: [
           { kind: "script", label: "script", score: 76, threshold: 78 },
           { kind: "hook_alignment", label: "hook alignment", score: 78, threshold: 80 },
+        ],
+        critique_feedback: [
+          {
+            kind: "script",
+            label: "script",
+            score: 76,
+            threshold: 78,
+            lines: [
+              "hook opens with a passive clause",
+              "citations missing on scene 4",
+            ],
+          },
+          {
+            kind: "hook_alignment",
+            label: "hook alignment",
+            score: 78,
+            threshold: 80,
+            lines: ["the promise is first addressed at 22s; it must be by 15s"],
+          },
         ],
         privacy: "not_uploaded",
         publish_slot_at: "2026-12-24T17:00:00Z",

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -65,11 +66,28 @@ class PostgresOpsBackend:
     def _connect(self):
         return db.connect(self._db_url)
 
-    def _failed_bars_by_video(self, conn, video_ids: list[Any]) -> dict[str, list[dict[str, Any]]]:
-        """Latest failed critique bars for each video, with the score and the minimum required."""
+    @staticmethod
+    def _critique_note_lines(notes: Any) -> list[str]:
+        """One string per `critique_runs.notes` element, matching what operators copy from the database."""
+        if notes is None:
+            return []
+        if not isinstance(notes, list):
+            notes = [notes]
+        lines: list[str] = []
+        for note in notes:
+            if isinstance(note, str):
+                lines.append(note)
+            else:
+                lines.append(json.dumps(note, ensure_ascii=False))
+        return lines
+
+    def _hold_critique_by_video(
+        self, conn, video_ids: list[Any]
+    ) -> tuple[dict[str, list[dict[str, Any]]], dict[str, list[dict[str, Any]]]]:
+        """Latest failed critique bars and full notes for each video."""
         ids = [vid for vid in video_ids if vid]
         if not ids:
-            return {}
+            return {}, {}
         rows = conn.execute(
             """
             SELECT DISTINCT ON (video_id, kind)
@@ -77,30 +95,41 @@ class PostgresOpsBackend:
                    kind::text AS kind,
                    total_score::float8 AS score,
                    threshold::float8 AS threshold,
-                   passed
+                   passed,
+                   notes
               FROM critique_runs
              WHERE video_id = ANY (%s)
              ORDER BY video_id, kind, retry_round DESC, loop_no DESC
             """,
             (ids,),
         ).fetchall()
-        by_video: dict[str, list[dict[str, Any]]] = {}
+        failed_bars: dict[str, list[dict[str, Any]]] = {}
+        feedback: dict[str, list[dict[str, Any]]] = {}
         for row in rows:
             if row["passed"]:
                 continue
             kind = row["kind"]
-            by_video.setdefault(row["video_id"], []).append(
+            label = CRITIQUE_KIND_LABELS.get(kind, kind.replace("_", " "))
+            score = float(row["score"])
+            threshold = float(row["threshold"])
+            failed_bars.setdefault(row["video_id"], []).append(
+                {"kind": kind, "label": label, "score": score, "threshold": threshold}
+            )
+            feedback.setdefault(row["video_id"], []).append(
                 {
                     "kind": kind,
-                    "label": CRITIQUE_KIND_LABELS.get(kind, kind.replace("_", " ")),
-                    "score": float(row["score"]),
-                    "threshold": float(row["threshold"]),
+                    "label": label,
+                    "score": score,
+                    "threshold": threshold,
+                    "lines": self._critique_note_lines(row["notes"]),
                 }
             )
         order = {kind: index for index, kind in enumerate(CRITIQUE_KIND_ORDER)}
-        for bars in by_video.values():
+        for bars in failed_bars.values():
             bars.sort(key=lambda bar: (order.get(bar["kind"], len(order)), bar["kind"]))
-        return by_video
+        for sections in feedback.values():
+            sections.sort(key=lambda s: (order.get(s["kind"], len(order)), s["kind"]))
+        return failed_bars, feedback
 
     def _has_active_strike_freeze(self, conn) -> bool:
         row = conn.execute(
@@ -583,10 +612,8 @@ class PostgresOpsBackend:
                 """
             ).fetchall()
 
-            failed_bars = self._failed_bars_by_video(
-                conn,
-                [r["video_id"] for r in alert_rows] + [r["video_id"] for r in video_rows],
-            )
+            video_ids_for_critique = [r["video_id"] for r in alert_rows] + [r["video_id"] for r in video_rows]
+            failed_bars, critique_feedback = self._hold_critique_by_video(conn, video_ids_for_critique)
 
             breakers: list[dict[str, Any]] = []
             for r in alert_rows:
@@ -607,6 +634,9 @@ class PostgresOpsBackend:
                         "title": r["title"],
                         "body": r["body"],
                         "failed_bars": failed_bars.get(str(r["video_id"]), []) if r["video_id"] else [],
+                        "critique_feedback": (
+                            critique_feedback.get(str(r["video_id"]), []) if r["video_id"] else []
+                        ),
                         "status": r["status"],
                         "actions": actions,
                         "created_at": r["created_at"].isoformat(),
@@ -671,6 +701,9 @@ class PostgresOpsBackend:
                         "hold": r["hold"],
                         "hold_reason": r["hold_reason"],
                         "failed_bars": failed_bars.get(str(r["video_id"]), []) if r["hold"] else [],
+                        "critique_feedback": (
+                            critique_feedback.get(str(r["video_id"]), []) if r["hold"] else []
+                        ),
                         "privacy": r["privacy"],
                         "publish_slot_at": (
                             r["publish_slot_at"].isoformat() if r["publish_slot_at"] else None
