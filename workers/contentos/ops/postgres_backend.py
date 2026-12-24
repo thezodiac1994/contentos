@@ -16,46 +16,24 @@ from contentos.ops.postgres_store import PostgresOpsStore
 from contentos.ops.service import DigestSnapshot, FactoryStatusSnapshot, SpendSnapshot
 from contentos.pipeline import machine
 
-CHECK_LABELS = {
-    "script": "Script",
-    "hook_alignment": "Hook",
-    "originality": "Originality",
-    "naturalness": "Naturalness",
-    "grip": "Grip",
-    "packaging": "Packaging",
-    "uniqueness": "Uniqueness",
-    "voice": "Voice",
+CRITIQUE_KIND_ORDER = (
+    "packaging",
+    "uniqueness",
+    "script",
+    "hook_alignment",
+    "originality",
+    "naturalness",
+    "grip",
+)
+CRITIQUE_KIND_LABELS = {
+    "packaging": "packaging",
+    "uniqueness": "uniqueness",
+    "script": "script",
+    "hook_alignment": "hook alignment",
+    "originality": "originality",
+    "naturalness": "naturalness",
+    "grip": "grip",
 }
-
-
-def failed_checks_for(conn, video_id) -> list[dict]:
-    """Latest failed critique rows for a held video: score and the bar that was missed."""
-    if video_id is None:
-        return []
-    latest = conn.execute(
-        "SELECT retry_round, loop_no FROM critique_runs WHERE video_id = %s "
-        "ORDER BY retry_round DESC, loop_no DESC LIMIT 1",
-        (video_id,),
-    ).fetchone()
-    if not latest:
-        return []
-    rows = conn.execute(
-        "SELECT kind::text AS kind, total_score, threshold, notes FROM critique_runs "
-        "WHERE video_id = %s AND retry_round = %s AND loop_no = %s AND NOT passed ORDER BY kind",
-        (video_id, latest["retry_round"], latest["loop_no"]),
-    ).fetchall()
-    checks = []
-    for row in rows:
-        notes = row["notes"] if isinstance(row["notes"], list) else []
-        checks.append({
-            "kind": row["kind"],
-            "label": CHECK_LABELS.get(row["kind"], row["kind"].replace("_", " ").title()),
-            "score": float(row["total_score"]),
-            "threshold": float(row["threshold"]),
-            "notes": [n if isinstance(n, str) else str(n) for n in notes],
-        })
-    return checks
-
 
 STATE_TO_STAGE: dict[str, VideoStage] = {
     "queued": "Packaging",
@@ -86,6 +64,43 @@ class PostgresOpsBackend:
 
     def _connect(self):
         return db.connect(self._db_url)
+
+    def _failed_bars_by_video(self, conn, video_ids: list[Any]) -> dict[str, list[dict[str, Any]]]:
+        """Latest failed critique bars for each video, with the score and the minimum required."""
+        ids = [vid for vid in video_ids if vid]
+        if not ids:
+            return {}
+        rows = conn.execute(
+            """
+            SELECT DISTINCT ON (video_id, kind)
+                   video_id::text AS video_id,
+                   kind::text AS kind,
+                   total_score::float8 AS score,
+                   threshold::float8 AS threshold,
+                   passed
+              FROM critique_runs
+             WHERE video_id = ANY (%s)
+             ORDER BY video_id, kind, retry_round DESC, loop_no DESC
+            """,
+            (ids,),
+        ).fetchall()
+        by_video: dict[str, list[dict[str, Any]]] = {}
+        for row in rows:
+            if row["passed"]:
+                continue
+            kind = row["kind"]
+            by_video.setdefault(row["video_id"], []).append(
+                {
+                    "kind": kind,
+                    "label": CRITIQUE_KIND_LABELS.get(kind, kind.replace("_", " ")),
+                    "score": float(row["score"]),
+                    "threshold": float(row["threshold"]),
+                }
+            )
+        order = {kind: index for index, kind in enumerate(CRITIQUE_KIND_ORDER)}
+        for bars in by_video.values():
+            bars.sort(key=lambda bar: (order.get(bar["kind"], len(order)), bar["kind"]))
+        return by_video
 
     def _has_active_strike_freeze(self, conn) -> bool:
         row = conn.execute(
@@ -532,36 +547,6 @@ class PostgresOpsBackend:
                 """
             ).fetchall()
 
-            breakers: list[dict[str, Any]] = []
-            for r in alert_rows:
-                allowed = allowed_actions_for_breaker(r["breaker"], is_strike_freeze=frozen)
-                actions = (
-                    store.ensure_alert_tokens(str(r["id"]), allowed)
-                    if r["status"] == "open"
-                    else []
-                )
-                breakers.append(
-                    {
-                        "id": str(r["id"]),
-                        "dedupe_key": r["dedupe_key"],
-                        "breaker": r["breaker"],
-                        "channel_id": str(r["channel_id"]) if r["channel_id"] else None,
-                        "channel_name": r["channel_name"],
-                        "video_id": str(r["video_id"]) if r["video_id"] else None,
-                        "title": r["title"],
-                        "body": r["body"],
-                        "status": r["status"],
-                        "actions": actions,
-                        "created_at": r["created_at"].isoformat(),
-                        "delivered_at": r["delivered_at"].isoformat() if r["delivered_at"] else None,
-                        "is_strike_freeze": frozen if r["breaker"] == "brand_safety_or_claim" else False,
-                        "actioned_result": r["action"],
-                        "actioned_at": r["actioned_at"].isoformat() if r["actioned_at"] else None,
-                        "actioned_by": r["actor"],
-                        "failed_checks": failed_checks_for(conn, r["video_id"]) if r["status"] == "open" else [],
-                    }
-                )
-
             # Videos (enforcing the no-contradiction soak invariant!)
             video_rows = conn.execute(
                 """
@@ -597,6 +582,41 @@ class PostgresOpsBackend:
                  LIMIT 12
                 """
             ).fetchall()
+
+            failed_bars = self._failed_bars_by_video(
+                conn,
+                [r["video_id"] for r in alert_rows] + [r["video_id"] for r in video_rows],
+            )
+
+            breakers: list[dict[str, Any]] = []
+            for r in alert_rows:
+                allowed = allowed_actions_for_breaker(r["breaker"], is_strike_freeze=frozen)
+                actions = (
+                    store.ensure_alert_tokens(str(r["id"]), allowed)
+                    if r["status"] == "open"
+                    else []
+                )
+                breakers.append(
+                    {
+                        "id": str(r["id"]),
+                        "dedupe_key": r["dedupe_key"],
+                        "breaker": r["breaker"],
+                        "channel_id": str(r["channel_id"]) if r["channel_id"] else None,
+                        "channel_name": r["channel_name"],
+                        "video_id": str(r["video_id"]) if r["video_id"] else None,
+                        "title": r["title"],
+                        "body": r["body"],
+                        "failed_bars": failed_bars.get(str(r["video_id"]), []) if r["video_id"] else [],
+                        "status": r["status"],
+                        "actions": actions,
+                        "created_at": r["created_at"].isoformat(),
+                        "delivered_at": r["delivered_at"].isoformat() if r["delivered_at"] else None,
+                        "is_strike_freeze": frozen if r["breaker"] == "brand_safety_or_claim" else False,
+                        "actioned_result": r["action"],
+                        "actioned_at": r["actioned_at"].isoformat() if r["actioned_at"] else None,
+                        "actioned_by": r["actor"],
+                    }
+                )
 
             jobs_by_stage: dict[str, int] = {}
             todays_videos: list[dict[str, Any]] = []
@@ -650,6 +670,7 @@ class PostgresOpsBackend:
                         "stage": stage,
                         "hold": r["hold"],
                         "hold_reason": r["hold_reason"],
+                        "failed_bars": failed_bars.get(str(r["video_id"]), []) if r["hold"] else [],
                         "privacy": r["privacy"],
                         "publish_slot_at": (
                             r["publish_slot_at"].isoformat() if r["publish_slot_at"] else None

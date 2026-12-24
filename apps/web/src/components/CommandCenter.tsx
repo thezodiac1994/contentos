@@ -73,15 +73,38 @@ function formatPacificTime(iso: string | null | undefined): string {
   }).format(d)} PT`;
 }
 
-function formatScore(value: number): string {
-  return Number.isInteger(value) ? String(value) : value.toFixed(1);
-}
-
 function formatDuration(seconds: number | null | undefined): string {
   if (!seconds || seconds <= 0) return "--:--";
   const m = Math.floor(seconds / 60);
   const s = seconds % 60;
   return `${m}:${String(s).padStart(2, "0")}`;
+}
+
+function formatBarScore(value: number): string {
+  return Number.isInteger(value) ? String(value) : String(Number(value.toFixed(2)));
+}
+
+function FailedBars({
+  bars,
+}: {
+  bars?: BreakerCardItem["failed_bars"] | HomeVideoItem["failed_bars"];
+}) {
+  if (!bars?.length) return null;
+  return (
+    <ul className="mt-2 flex flex-col gap-1" aria-label="Failed quality bars">
+      {bars.map((bar) => (
+        <li
+          key={bar.kind}
+          className="flex items-baseline justify-between gap-3 rounded-lg border border-rose-800/40 bg-rose-950/25 px-2.5 py-1.5 text-xs"
+        >
+          <span className="text-rose-100">{bar.label}</span>
+          <span className="shrink-0 font-mono text-rose-50">
+            {formatBarScore(bar.score)} / {formatBarScore(bar.threshold)}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 function actionButtonLabel(breaker: BreakerCardItem["breaker"], action: AlertActionKind): string {
@@ -474,23 +497,7 @@ export function CommandCenter({
                           {breaker.title}
                         </CardTitle>
                         <CardDescription className="text-zinc-300">{breaker.body}</CardDescription>
-                        {breaker.failed_checks && breaker.failed_checks.length > 0 && (
-                          <ul className="mt-2 flex flex-col gap-1.5" aria-label="Failed checks">
-                            {breaker.failed_checks.map((check) => (
-                              <li
-                                key={check.kind}
-                                className="flex items-baseline justify-between gap-3 rounded-lg border border-rose-900/60 bg-rose-950/40 px-2.5 py-1.5 text-xs"
-                              >
-                                <span className="font-medium text-rose-100">{check.label}</span>
-                                <span className="shrink-0 tabular-nums text-rose-50">
-                                  <span className="text-rose-200">{formatScore(check.score)}</span>
-                                  <span className="px-1.5 text-rose-400">/</span>
-                                  <span>{formatScore(check.threshold)}</span>
-                                </span>
-                              </li>
-                            ))}
-                          </ul>
-                        )}
+                        <FailedBars bars={breaker.failed_bars} />
                       </CardHeader>
                       <CardFooter className="grid grid-cols-2 gap-2 pt-2 sm:flex sm:flex-wrap">
                         {visibleActions.map((act) => {
@@ -966,11 +973,14 @@ function VideoCard({
 
       <CardContent className="flex flex-col gap-3">
         {video.hold ? (
-          <div className="flex items-center gap-2 rounded-xl border border-rose-800/50 bg-rose-950/30 px-3 py-2 text-xs text-rose-200">
-            <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400" />
-            <span>
-              Held ({video.hold}): {video.hold_reason ?? "Waiting on triage"}
-            </span>
+          <div className="rounded-xl border border-rose-800/50 bg-rose-950/30 px-3 py-2 text-xs text-rose-200">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400" />
+              <span>
+                Held ({video.hold}): {video.hold_reason ?? "Waiting on triage"}
+              </span>
+            </div>
+            <FailedBars bars={video.failed_bars} />
           </div>
         ) : (
           showCleanSoak && (

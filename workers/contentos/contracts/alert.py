@@ -17,6 +17,16 @@ class Breaker(Enum):
     structural_approval = 'structural_approval'
 
 
+class FailedBar(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    kind: constr(min_length=1)
+    label: constr(min_length=1)
+    score: float
+    threshold: float
+
+
 class Status(Enum):
     open = 'open'
     actioned = 'actioned'
@@ -39,17 +49,6 @@ class Action(BaseModel):
     token: constr(min_length=16, max_length=48)
 
 
-class FailedCheck(BaseModel):
-    model_config = ConfigDict(
-        extra='forbid',
-    )
-    kind: constr(min_length=1)
-    label: constr(min_length=1)
-    score: float
-    threshold: float
-    notes: list[str] | None = None
-
-
 class Alert(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
@@ -62,6 +61,7 @@ class Alert(BaseModel):
     video_id: UUID | None
     title: constr(min_length=1)
     body: str
+    failed_bars: list[FailedBar] | None = None
     status: Status
     actions: list[Action]
     created_at: AwareDatetime
@@ -70,4 +70,3 @@ class Alert(BaseModel):
     actioned_result: str | None = None
     actioned_at: AwareDatetime | None = None
     actioned_by: str | None = None
-    failed_checks: list[FailedCheck] | None = None

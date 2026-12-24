@@ -124,7 +124,7 @@ def test_hold_card_lists_failed_scores_beside_the_bars(conn, db_url):
     assert run(conn, model)[-1] == "hold:quality_floor"
     cards = PostgresOpsBackend(db_url).get_home_data(PostgresOpsStore(db_url))["breakers"]
     card = next(c for c in cards if c["video_id"] == str(video_id) and c["status"] == "open")
-    by_kind = {c["kind"]: c for c in card["failed_checks"]}
+    by_kind = {c["kind"]: c for c in card["failed_bars"]}
     assert by_kind["script"]["threshold"] == 78 and by_kind["script"]["score"] < 78
     assert by_kind["hook_alignment"]["threshold"] == 80 and by_kind["hook_alignment"]["score"] < 80
-    assert by_kind["script"]["label"] == "Script" and by_kind["hook_alignment"]["label"] == "Hook"
+    assert by_kind["script"]["label"] == "script" and by_kind["hook_alignment"]["label"] == "hook alignment"
