@@ -4,7 +4,7 @@ param(
     [string]$Manifest = "review_manifest.json"
 )
 
-$repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+$repo = Split-Path $PSScriptRoot -Parent
 if (Test-Path (Join-Path (Get-Location) $Manifest)) {
     $manifestPath = (Resolve-Path $Manifest).Path
 } elseif (Test-Path (Join-Path $repo $Manifest)) {
