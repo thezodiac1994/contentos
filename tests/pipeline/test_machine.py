@@ -171,10 +171,18 @@ def test_force_revoice_sends_preflight_video_back_to_voicing(conn):
         "VALUES (%s,'scene','ColdOpen',repeat('b',64),'succeeded')",
         (vid,),
     )
+    conn.execute(
+        "INSERT INTO asset_provenance (title, object_key, sha256, source_type, ai_provider) "
+        "VALUES ('old', 'x', repeat('a',64), 'code_rendered', 'fake-local') RETURNING id"
+    )
+    aid = conn.execute("SELECT id FROM asset_provenance WHERE sha256 = repeat('a',64)").fetchone()["id"]
+    conn.execute("INSERT INTO video_assets (video_id, asset_id, role) VALUES (%s,%s,'voice')", (vid, aid))
     force_revoice(conn, vid)
     row = video(conn, vid)
     assert row["state"] == "voicing" and row["hold"] is None
     assert conn.execute("SELECT count(*) AS n FROM render_jobs WHERE video_id = %s", (vid,)).fetchone()["n"] == 0
+    assert conn.execute("SELECT count(*) AS n FROM video_assets WHERE video_id = %s AND role = 'voice'",
+                        (vid,)).fetchone()["n"] == 0
 
 
 def test_force_restart_on_held_video_clears_hold_and_render_jobs(conn):
