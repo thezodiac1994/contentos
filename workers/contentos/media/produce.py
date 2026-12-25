@@ -3,17 +3,15 @@
 from __future__ import annotations
 
 import json
-import subprocess
 import time
 from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any
 
-from . import audit, ffmpeg, mastering, synth
+from . import audit, ffmpeg, mastering, remotion_cli, synth
 from .tts import FakeLocalTTS, ProportionalTimestamper, TTSAdapter, WordTimestamper
 from .models import LEAD_IN_S, Scene, SceneManifest, Voice, timed
 
-REMOTION_DIR = Path(__file__).resolve().parents[3] / "packages" / "remotion"
 
 
 def source_path(audio: Path) -> Path:
@@ -68,9 +66,8 @@ def master_audio(manifest: SceneManifest, voice_dir: Path, work: Path) -> tuple[
 
 def bundle(out_dir: Path) -> None:
     """Build the Remotion project once, so many short renders do not rebuild it each time."""
-    subprocess.run(
-        ["pnpm", "exec", "remotion", "bundle", "src/index.ts", f"--out-dir={out_dir.resolve()}", "--log=error"],
-        cwd=REMOTION_DIR, check=True,
+    remotion_cli.run(
+        "bundle", "src/index.ts", f"--out-dir={out_dir.resolve()}", "--log=error",
     )
 
 
@@ -83,11 +80,10 @@ def render_video(
     props.write_text(json.dumps({"bible": bible, "manifest": manifest.to_dict()}), encoding="utf-8")
     composition = "Short" if manifest.height > manifest.width else "LongForm"
     started = time.monotonic()
-    subprocess.run(
-        ["pnpm", "exec", "remotion", "render", serve_url, composition, str(out_path.resolve()),
-         f"--props={props.resolve()}", "--muted", f"--concurrency={concurrency}", "--log=error",
-         *([f"--frames={frames[0]}-{frames[1]}"] if frames else [])],
-        cwd=REMOTION_DIR, check=True,
+    remotion_cli.run(
+        "render", serve_url, composition, str(out_path.resolve()),
+        f"--props={props.resolve()}", "--muted", f"--concurrency={concurrency}", "--log=error",
+        *([f"--frames={frames[0]}-{frames[1]}"] if frames else []),
     )
     return time.monotonic() - started
 
