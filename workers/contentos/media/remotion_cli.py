@@ -31,7 +31,14 @@ def _looks_like_windows_path(value: str) -> bool:
 
 def _to_remotion_path(value: str) -> str:
     """Forward-slash absolute path. Serve URLs must be the bundle directory, not index.html."""
-    return Path(value).resolve().as_posix()
+    return Path(value.replace("\\", "/")).resolve().as_posix()
+
+
+def _is_path_like(value: str) -> bool:
+    """Paths Remotion must not see with backslashes (absolute, UNC, or repo-relative ``data\\...``)."""
+    if _looks_like_windows_path(value):
+        return True
+    return "\\" in value
 
 
 def normalize_cli_arg(arg: str) -> str:
@@ -40,10 +47,10 @@ def normalize_cli_arg(arg: str) -> str:
         return arg
     if arg.startswith("--") and "=" in arg:
         key, value = arg.split("=", 1)
-        if _looks_like_windows_path(value):
+        if _is_path_like(value):
             return f"{key}={_to_remotion_path(value)}"
         return arg
-    if _looks_like_windows_path(arg):
+    if _is_path_like(arg):
         return _to_remotion_path(arg)
     return arg
 
