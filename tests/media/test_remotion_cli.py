@@ -48,13 +48,15 @@ def test_ensure_remotion_deps_requires_node_modules(monkeypatch, tmp_path: Path)
         remotion_cli.ensure_remotion_deps()
 
 
-def test_normalize_cli_arg_maps_bundle_dir_to_index_html_on_windows(monkeypatch, tmp_path: Path):
+def test_normalize_cli_arg_maps_bundle_dir_to_forward_slashes_on_windows(monkeypatch, tmp_path: Path):
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setattr(remotion_cli, "_looks_like_windows_path", lambda _value: True)
     bundle = tmp_path / "bundles" / "abc"
     bundle.mkdir(parents=True)
     (bundle / "index.html").write_text("<html></html>", encoding="utf-8")
-    assert remotion_cli.normalize_cli_arg(str(bundle)).endswith("bundles/abc/index.html")
+    normalized = remotion_cli.normalize_cli_arg(str(bundle))
+    assert normalized.endswith("bundles/abc")
+    assert "\\" not in normalized
 
 
 def test_normalize_cli_arg_forward_slashes_props_path_on_windows(monkeypatch, tmp_path: Path):

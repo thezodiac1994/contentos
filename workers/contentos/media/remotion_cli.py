@@ -30,10 +30,8 @@ def _looks_like_windows_path(value: str) -> bool:
 
 
 def _to_remotion_path(value: str) -> str:
-    path = Path(value).resolve()
-    if path.is_dir() and (path / "index.html").is_file():
-        return path.joinpath("index.html").as_posix()
-    return path.as_posix()
+    """Forward-slash absolute path. Serve URLs must be the bundle directory, not index.html."""
+    return Path(value).resolve().as_posix()
 
 
 def normalize_cli_arg(arg: str) -> str:
