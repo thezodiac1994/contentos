@@ -4,6 +4,7 @@ from __future__ import annotations
 import sys
 
 from contentos.db import connect
+from contentos.pipeline import ledger
 
 
 def rerun(video_id: str) -> None:
@@ -24,10 +25,11 @@ def rerun(video_id: str) -> None:
                 (video_id,),
             )
         c.execute("UPDATE videos SET lease_owner = NULL, lease_expires_at = NULL WHERE id = %s", (video_id,))
+        ledger.register(c, video_id, ledger.needs(c, video_id))
         row = c.execute(
             "SELECT state::text, hold FROM videos WHERE id = %s", (video_id,)
         ).fetchone()
-        print("now:", dict(row))
+        print("ledger refreshed for", len(ledger.needs(c, video_id)), "assets; now:", dict(row))
 
 
 def main() -> None:

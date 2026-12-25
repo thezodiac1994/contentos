@@ -48,6 +48,7 @@ python -m contentos.pipeline.run --force-restart <video-id>
 
 ```powershell
 python scripts/rerun_rendering.py <video-id>   # ok from uploading or preflight (bypasses guard)
+python refresh_ledger.py <video-id>            # if hold:provenance lists missing Picture rows after Remotion pull
 python -m contentos.pipeline.run --force-restart <video-id>
 ```
 
@@ -66,6 +67,17 @@ python fix_gaz.py
 python clear_hold.py <video-id>
 python -m contentos.pipeline.run --force-restart <video-id> --once
 ```
+
+## Render fails with `FileNotFoundError` (WinError 2)
+
+The worker shells out to **pnpm**, **node**, and **ffmpeg**. In the same PowerShell you use for the worker:
+
+```powershell
+Get-Command node, pnpm, ffmpeg
+cd packages\remotion; pnpm exec remotion browser ensure
+```
+
+Install anything missing (`winget install OpenJS.NodeJS.LTS`, `ffmpeg`, `npm i -g pnpm`), reopen the terminal, `pnpm install` at repo root.
 
 ## YouTube upload
 
