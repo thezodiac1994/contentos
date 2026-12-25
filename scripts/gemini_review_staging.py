@@ -5,6 +5,7 @@ import shutil
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
+CODE_SUBDIR = "contentos-code"
 
 INCLUDE_PATHS: tuple[str, ...] = (
     "packages/remotion/src",

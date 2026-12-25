@@ -7,6 +7,8 @@ import mimetypes
 import os
 from pathlib import Path
 
+from gemini_review_staging import CODE_SUBDIR
+
 from google.oauth2 import service_account
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload, MediaIoBaseUpload
@@ -14,7 +16,6 @@ from googleapiclient.http import MediaFileUpload, MediaIoBaseUpload
 SCOPES = ("https://www.googleapis.com/auth/drive.file",)
 FOLDER_MIME = "application/vnd.google-apps.folder"
 MANIFEST_NAME = "review_manifest.json"
-CODE_SUBDIR = "contentos-code"
 
 
 def _credentials():

@@ -17,7 +17,7 @@ from pathlib import Path
 # Allow `python scripts/export_review_bundle.py` without installing scripts as a package.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from gdrive_review import CODE_SUBDIR, drive_service, folder_id, upload_bytes  # noqa: E402
+from gemini_review_staging import CODE_SUBDIR  # noqa: E402
 
 from contentos.db import connect  # noqa: E402
 from contentos.pipeline.ledger import media_dir  # noqa: E402
@@ -154,6 +154,8 @@ def main() -> None:
     if local_only:
         print("(skipped Drive upload; set GDRIVE_SA_JSON + GDRIVE_FOLDER_ID to upload)")
         return
+    from gdrive_review import drive_service, folder_id, upload_bytes
+
     service = drive_service()
     fid = folder_id()
     upload_bytes(service, fid, "review_manifest.json", payload)
