@@ -12,6 +12,7 @@ make setup
 make e2e     # fictional topic -> episode + Short on a fake YouTube, files in data/e2e (about 5 minutes)
 make test    # type-check, schema tests, unit tests, media checks and the end-to-end acceptance tests
 make worker  # the real queue worker; resumes where it stopped
+python -m contentos.pipeline.run --force-restart <video-id>  # skip retry backoff (Retry if held)
 ```
 
 ## Layout
