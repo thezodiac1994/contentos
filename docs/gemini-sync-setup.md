@@ -47,8 +47,12 @@ Optional **variable** (instead of secret): `GDRIVE_FOLDER_ID` works as either `s
 3. On Windows (with `DATABASE_URL` and local `data/`):
 
    ```powershell
-   $env:GDRIVE_SA_JSON = Get-Content path\to\sa.json -Raw
-   $env:GDRIVE_FOLDER_ID = "your-folder-id"
+   pip install google-api-python-client google-auth
+   # Manifest only (no Google account yet):
+   python scripts/export_review_bundle.py 877c549c-00ea-4eae-9abe-45ba483ae357 --local-only
+   # After you download the service-account JSON from Google Cloud (e.g. Downloads\contentos-drive-sa.json):
+   $env:GDRIVE_SA_JSON = Get-Content "$env:USERPROFILE\Downloads\contentos-drive-sa.json" -Raw
+   $env:GDRIVE_FOLDER_ID = "paste-folder-id-from-drive-url"
    python scripts/export_review_bundle.py 877c549c-00ea-4eae-9abe-45ba483ae357
    ```
 

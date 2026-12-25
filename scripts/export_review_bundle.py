@@ -133,15 +133,27 @@ def build_manifest(video_id: str) -> dict:
 
 
 def main() -> None:
-    if len(sys.argv) != 2:
-        print("usage: python scripts/export_review_bundle.py <video-id>", file=sys.stderr)
+    argv = sys.argv[1:]
+    local_only = False
+    if argv and argv[-1] in ("--local-only", "--no-upload"):
+        local_only = True
+        argv = argv[:-1]
+    if len(argv) != 1:
+        print(
+            "usage: python scripts/export_review_bundle.py <video-id> [--local-only]",
+            file=sys.stderr,
+        )
+        print("  --local-only  write review_manifest.json only (no GDRIVE_* env)", file=sys.stderr)
         raise SystemExit(2)
-    video_id = sys.argv[1]
+    video_id = argv[0]
     manifest = build_manifest(video_id)
     payload = json.dumps(manifest, indent=2, ensure_ascii=False).encode("utf-8")
     out = Path("review_manifest.json")
     out.write_bytes(payload)
     print("wrote", out.resolve())
+    if local_only:
+        print("(skipped Drive upload; set GDRIVE_SA_JSON + GDRIVE_FOLDER_ID to upload)")
+        return
     service = drive_service()
     fid = folder_id()
     upload_bytes(service, fid, "review_manifest.json", payload)
