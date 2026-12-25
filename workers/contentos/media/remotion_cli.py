@@ -25,6 +25,31 @@ def _which(names: tuple[str, ...]) -> str | None:
     return None
 
 
+def _looks_like_windows_path(value: str) -> bool:
+    return (len(value) >= 2 and value[1] == ":" and value[0].isalpha()) or value.startswith("\\\\")
+
+
+def _to_remotion_path(value: str) -> str:
+    path = Path(value).resolve()
+    if path.is_dir() and (path / "index.html").is_file():
+        return path.joinpath("index.html").as_posix()
+    return path.as_posix()
+
+
+def normalize_cli_arg(arg: str) -> str:
+    """Remotion on Windows mishandles ``\\`` in serve URLs and file flags; use forward slashes."""
+    if sys.platform != "win32":
+        return arg
+    if arg.startswith("--") and "=" in arg:
+        key, value = arg.split("=", 1)
+        if _looks_like_windows_path(value):
+            return f"{key}={_to_remotion_path(value)}"
+        return arg
+    if _looks_like_windows_path(arg):
+        return _to_remotion_path(arg)
+    return arg
+
+
 def pnpm_executable() -> str:
     """Absolute path to pnpm, including ``pnpm.cmd`` on Windows."""
     names = ("pnpm", "pnpm.cmd", "pnpm.exe") if sys.platform == "win32" else ("pnpm",)
@@ -53,8 +78,15 @@ def ensure_remotion_deps() -> None:
 def run(*args: str) -> None:
     """``pnpm exec remotion`` with dependency checks and a Windows-safe pnpm path."""
     ensure_remotion_deps()
-    cmd = [pnpm_executable(), "exec", "remotion", *args]
+    cmd = [pnpm_executable(), "exec", "remotion", *(normalize_cli_arg(a) for a in args)]
     try:
-        subprocess.run(cmd, cwd=REMOTION_DIR, check=True)
+        proc = subprocess.run(cmd, cwd=REMOTION_DIR, capture_output=True, text=True)
     except FileNotFoundError as e:
         raise RuntimeError(f"Could not start Remotion ({cmd[0]!r}): {e}. {_PNPM_HINT}") from e
+    if proc.returncode:
+        detail = (proc.stderr or proc.stdout or "").strip()
+        if len(detail) > 6000:
+            detail = detail[-6000:]
+        raise RuntimeError(
+            f"Remotion exited {proc.returncode}: {' '.join(cmd)}\n{detail or '(no output from Remotion)'}"
+        )
