@@ -1,0 +1,31 @@
+{
+  "video_id": "877c549c-00ea-4eae-9abe-45ba483ae357",
+  "revision": 17,
+  "thesis": "The title is the claim this video tests.",
+  "scenes": [
+    {
+      "scene_no": 1,
+      "composition_id": "ColdOpen",
+      "narration": "The title is the claim this video tests. We open with the central paradox of certification.",
+      "props": {"headline": "Test", "subhead": "x"},
+      "sfx": [{"name": "whoosh", "at_s": 0}]
+    },
+    {
+      "scene_no": 2,
+      "composition_id": "ColdOpen",
+      "narration": "Another cold open beat that should not repeat the same composition back to back.",
+      "props": {"headline": "Test2", "subhead": "y"},
+      "sfx": [{"name": "whoosh", "at_s": 0}]
+    },
+    {
+      "scene_no": 13,
+      "composition_id": "ComparisonTable",
+      "narration": "Plan versus reality in one row only.",
+      "props": {
+        "columns": ["Plan", "Reality"],
+        "rows": [{"label": "Contain it", "values": ["Yes", "Never burst"]}]
+      },
+      "sfx": [{"name": "whoosh", "at_s": 0}]
+    }
+  ]
+}

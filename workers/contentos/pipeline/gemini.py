@@ -99,6 +99,21 @@ def _validate(output: Any, request: ModelInput) -> None:
         known = {s["url"] for s in request.payload["sources"]}
         if unknown := sorted({u for scene in result.scenes for u in scene.citations} - known):
             raise PacketError(f"output cites sources that are not in this video's input: {', '.join(unknown[:3])}")
+        from contentos.quality import script_rsi
+
+        target_wpm = float(request.payload.get("target_wpm") or 160)
+        scenes = [
+            {
+                "scene_no": n,
+                "composition_id": s.composition_id,
+                "narration": s.narration,
+                "props": s.props,
+                "sfx": [c.model_dump() for c in s.sfx] if s.sfx else [],
+            }
+            for n, s in enumerate(result.scenes, 1)
+        ]
+        if faults := script_rsi.draft_faults(scenes, target_wpm=target_wpm, thesis=result.thesis):
+            raise PacketError("RSI script rules: " + "; ".join(faults[:5]))
 
 
 class GeminiIntake:

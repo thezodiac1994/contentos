@@ -23,6 +23,9 @@ INCLUDE_PATHS: tuple[str, ...] = (
     "workers/contentos/quality/visual.py",
     "docs/gemini-video-review.md",
     "docs/gemini-sync-setup.md",
+    "docs/gemini-rsi-loop.md",
+    "STUDIO_STATE.md",
+    "workers/contentos/quality/script_rsi.py",
 )
 
 DENY_NAMES = {".env", ".env.local", ".env.production"}

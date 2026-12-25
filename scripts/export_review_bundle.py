@@ -22,6 +22,7 @@ from gemini_review_staging import CODE_SUBDIR  # noqa: E402
 from contentos.db import connect  # noqa: E402
 from contentos.pipeline.ledger import media_dir  # noqa: E402
 from contentos.pipeline.thumbnails import object_dir  # noqa: E402
+from contentos.quality import script_rsi  # noqa: E402
 
 
 def _master_metadata(conn, video_id: str) -> dict:
@@ -116,6 +117,16 @@ def build_manifest(video_id: str) -> dict:
         ).fetchone()
         master = _master_metadata(conn, video_id)
         script = _scene_script(conn, video_id)
+        bible = conn.execute(
+            "SELECT c.bible FROM videos v JOIN show_bible_versions c ON c.id = v.show_bible_version_id "
+            "WHERE v.id = %s",
+            (video_id,),
+        ).fetchone()
+    target_wpm = float((bible["bible"] if bible else {}).get("target_wpm") or 160)
+    scorecard = script_rsi.scorecard_from_manifest(
+        {"video_id": video_id, "revision": script["revision"], "scenes": script["scenes"]},
+        target_wpm=target_wpm,
+    )
     return {
         "video_id": video_id,
         "generated_at": datetime.now(UTC).isoformat(),
@@ -125,6 +136,7 @@ def build_manifest(video_id: str) -> dict:
         "master": master,
         "scene_script": script,
         "key_timestamps": _key_timestamps(script["scenes"]),
+        "rsi_scorecard": scorecard,
         "qc_notes": (
             "Open canonical_master_path for QC, not the largest file under render/. "
             "Code sync lives in the Drive subfolder named in drive_code_subdirectory."

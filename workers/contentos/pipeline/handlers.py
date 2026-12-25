@@ -19,7 +19,7 @@ from contentos.pipeline.retained import (
     draft_from_scenes, packet_script_accepted, previous_draft_from_retained, retained_script,
     store_accepted_script,
 )
-from contentos.quality import gold, lint, originality, text, thumbnail, visual
+from contentos.quality import gold, lint, originality, script_rsi, text, thumbnail, visual
 from contentos.storage import LocalObjectStore, ObjectStore
 from contentos.quality.checks import NATURALNESS_PERCENTILE, PASS_MARKS
 from contentos.quality.judge import GripReport, PackagingReport, Score, UniquenessReport
@@ -314,6 +314,7 @@ class Pipeline:
             "promise": dict(chosen),
             "compositions": {c: {"family": FAMILY[c], "props": diagrams.draft_schema(c)} for c in allowed},
             "target_words": round(bible["target_wpm"] * self.target_minutes),
+            "target_wpm": bible["target_wpm"],
             "faults": _faults(ctx, "script", position), "revision": revision,
             "previous_draft": previous_draft,
         }
@@ -474,6 +475,7 @@ class Pipeline:
                                               [r["composition_id"] for r in previous])
             if overlap > visual.MAX_OVERLAP:
                 broken.append(f"{overlap:.0%} of the scene sequence repeats the previous episode")
+        broken += script_rsi.draft_faults(scenes, target_wpm=float(bible["target_wpm"]))
         return broken
 
     def _max_cosine(self, ctx: Context, script: str) -> float:

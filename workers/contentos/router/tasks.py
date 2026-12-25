@@ -56,7 +56,10 @@ TASKS = {
                  "Write the scene-by-scene script with a thesis. Use only the listed compositions and their props. "
                  "Cite sources by their URL from the input, and cite at least five different ones. Include at least "
                  "one chart, map or calculation. Deliver on the title's promise within 15 seconds. Give a scene sfx cues "
-                 "(chime or whoosh, at_s from its start) only where a sound helps: usually one at a scene change. "
+                 "(chime or whoosh, at_s from its start) only where a sound helps: usually one at a scene change; "
+                 "never the same whoosh at 0s on consecutive scenes. ColdOpen, ChapterCard, and Outro must be short "
+                 "(roughly under 8s of narration). ComparisonTable needs at least three rows. Do not explain what the "
+                 "video will test or repeat the title as meta-framing; state facts, numbers, and mechanisms. "
                  "In maps name places as 'Town, Country'; never give coordinates. Every figure shown on screen must "
                  "appear in the title or text of a source the scene cites, or be declared in calculations."
                  + _WRITER + _JSON, gemini_allowed=True, effort="medium"),
