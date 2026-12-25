@@ -25,6 +25,13 @@ def _git_head() -> str:
         return "unknown"
 
 
+def _format_static_cell(card: dict[str, Any]) -> str:
+    if err := card.get("static_duration_error"):
+        return f"ERROR ({err})"
+    val = card.get("longest_static_s")
+    return f"{val}s" if val is not None else "—"
+
+
 def format_studio_row(card: dict[str, Any]) -> str:
     """Format one STUDIO_STATE.md scoreboard row from a scorecard dict."""
     return (
@@ -33,7 +40,7 @@ def format_studio_row(card: dict[str, Any]) -> str:
         f"generic {card['generic_template_share']:.0%} | "
         f"whoosh@{card['whoosh_at_start_count']} | "
         f"sfx_rep {card.get('consecutive_sfx_repeat_count', 0)} | "
-        f"static {card.get('longest_static_s')}s |"
+        f"static {_format_static_cell(card)} |"
     )
 
 
@@ -54,13 +61,17 @@ def main() -> None:
         "baseline_bars": manifest.get("baseline_bars") or {},
     }
     static_s = None
+    static_error: str | None = None
     master = (manifest.get("master") or {}).get("canonical_master_path")
     if master and Path(master).is_file():
         try:
             static_s = round(script_rsi.longest_static_s_from_file(Path(master)), 2)
-        except RuntimeError:
-            pass
+        except RuntimeError as exc:
+            static_error = str(exc)
+            print(f"longest_static_s_from_file failed: {static_error}", file=sys.stderr)
     card = script_rsi.scorecard_from_manifest(wrapper, target_wpm=160, master_static_s=static_s)
+    if static_error is not None:
+        card["static_duration_error"] = static_error
     card["git_commit"] = _git_head()
     card["scored_at"] = datetime.now(UTC).isoformat()
     print(json.dumps(card, indent=2))
