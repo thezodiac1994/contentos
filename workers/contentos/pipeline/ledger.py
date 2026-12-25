@@ -19,7 +19,8 @@ import yaml
 
 from contentos.db import ROOT
 from contentos.media.models import SceneManifest
-from contentos.media.produce import REMOTION_DIR, sfx_cues, source_path
+from contentos.media.remotion_cli import REMOTION_DIR
+from contentos.media.produce import sfx_cues, source_path
 from contentos.pipeline import gazetteer, manifest, thumbnails
 from contentos.pipeline.machine import ProvenanceError
 

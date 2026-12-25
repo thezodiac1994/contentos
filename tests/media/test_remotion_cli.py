@@ -8,6 +8,11 @@ from pathlib import Path
 import pytest
 
 from contentos.media import remotion_cli
+from contentos.media.produce import REMOTION_DIR as PRODUCE_REMOTION_DIR
+
+
+def test_produce_reexports_remotion_dir():
+    assert PRODUCE_REMOTION_DIR == remotion_cli.REMOTION_DIR
 
 
 def test_pnpm_executable_uses_which_result(monkeypatch):

@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from . import audit, ffmpeg, mastering, remotion_cli, synth
+from .remotion_cli import REMOTION_DIR  # re-exported for pipeline.ledger and other callers
 from .tts import FakeLocalTTS, ProportionalTimestamper, TTSAdapter, WordTimestamper
 from .models import LEAD_IN_S, Scene, SceneManifest, Voice, timed
 
