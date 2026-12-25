@@ -288,6 +288,8 @@ def force_revoice(conn: psycopg.Connection, video_id) -> None:
             "DELETE FROM job_steps WHERE video_id = %s AND (step LIKE 'voice:%%' OR status <> 'succeeded')",
             (video_id,),
         )
+        # Old placeholder voice rows make preflight think fake-local is still in the video.
+        conn.execute("DELETE FROM video_assets WHERE video_id = %s AND role = 'voice'", (video_id,))
     conn.execute("UPDATE videos SET lease_owner = NULL, lease_expires_at = NULL WHERE id = %s", (video_id,))
 
 
