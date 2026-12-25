@@ -81,31 +81,75 @@ def _font_file_fc_match(name: str) -> tuple[str, Path] | None:
     return None
 
 
-def _font_file_windows(name: str) -> tuple[str, Path] | None:
-    """Resolve `name` from the system Fonts folder via the registry (no fontconfig)."""
+def _windows_font_path(filename: str, fonts_dir: Path) -> Path:
+    path = Path(filename)
+    return path if path.is_absolute() else fonts_dir / filename
+
+
+def _windows_registry_font_candidates(
+    fam_low: str, hkey, reg_path: str, fonts_dir: Path
+) -> tuple[Path | None, Path | None]:
     import winreg
 
-    fonts_dir = Path(os.environ.get("SystemRoot", os.environ.get("WINDIR", r"C:\Windows"))) / "Fonts"
-    reg_path = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts"
     regular: Path | None = None
     plain: Path | None = None
+    try:
+        with winreg.OpenKey(hkey, reg_path) as key:
+            for i in range(winreg.QueryInfoKey(key)[1]):
+                label, filename, _ = winreg.EnumValue(key, i)
+                for suffix in (" (TrueType)", " (OpenType)"):
+                    if label.endswith(suffix):
+                        label = label[: -len(suffix)]
+                        break
+                low = label.lower()
+                path = _windows_font_path(filename, fonts_dir)
+                if low == f"{fam_low} regular":
+                    regular = path
+                elif low == fam_low:
+                    plain = path
+    except OSError:
+        pass
+    return regular, plain
+
+
+def _windows_user_fonts_dir_scan(name: str, user_fonts: Path) -> Path | None:
+    if not user_fonts.is_dir():
+        return None
     fam_low = name.lower()
-    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, reg_path) as key:
-        for i in range(winreg.QueryInfoKey(key)[1]):
-            label, filename, _ = winreg.EnumValue(key, i)
-            for suffix in (" (TrueType)", " (OpenType)"):
-                if label.endswith(suffix):
-                    label = label[: -len(suffix)]
-                    break
-            low = label.lower()
-            path = fonts_dir / filename
-            if low == f"{fam_low} regular":
-                regular = path
-            elif low == fam_low:
-                plain = path
-    for path in (regular, plain):
-        if path is not None and path.is_file():
-            return name, path
+    exts = {".ttf", ".otf", ".ttc"}
+    plain: Path | None = None
+    other_regular: Path | None = None
+    for entry in user_fonts.iterdir():
+        if not entry.is_file() or entry.suffix.lower() not in exts:
+            continue
+        stem = entry.stem.lower()
+        if stem == f"{fam_low}-regular":
+            return entry
+        if stem == fam_low:
+            plain = entry
+        elif stem.startswith(f"{fam_low}-") and "regular" in stem:
+            other_regular = entry
+    return plain or other_regular
+
+
+def _font_file_windows(name: str) -> tuple[str, Path] | None:
+    """Resolve `name` via HKLM then per-user HKCU / %LOCALAPPDATA%\\Fonts (no fontconfig)."""
+    import winreg
+
+    reg_path = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts"
+    system_fonts = Path(os.environ.get("SystemRoot", os.environ.get("WINDIR", r"C:\Windows"))) / "Fonts"
+    user_fonts = Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "Windows" / "Fonts"
+    fam_low = name.lower()
+    for hkey, fonts_dir in (
+        (winreg.HKEY_LOCAL_MACHINE, system_fonts),
+        (winreg.HKEY_CURRENT_USER, user_fonts),
+    ):
+        regular, plain = _windows_registry_font_candidates(fam_low, hkey, reg_path, fonts_dir)
+        for path in (regular, plain):
+            if path is not None and path.is_file():
+                return name, path
+    if scanned := _windows_user_fonts_dir_scan(name, user_fonts):
+        return name, scanned
     return None
 
 
