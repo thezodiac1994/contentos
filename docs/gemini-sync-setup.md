@@ -56,7 +56,25 @@ Optional **variable** (instead of secret): `GDRIVE_FOLDER_ID` works as either `s
    python scripts/export_review_bundle.py 877c549c-00ea-4eae-9abe-45ba483ae357
    ```
 
-4. Upload the master MP4 shown in `review_manifest.json` → `master.canonical_master_path` into the same Drive folder (Gemini watches video + manifest + synced code).
+4. Upload manifest + master into the folder:
+
+   **Manual (no service account):**
+
+   ```powershell
+   python scripts/export_review_bundle.py <video-id> --local-only
+   .\scripts\open-review-files-for-drive.ps1
+   ```
+
+   Drag `review_manifest.json` and the selected MP4 into the browser Drive window.
+
+   **Automatic (service account set):**
+
+   ```powershell
+   pip install google-api-python-client google-auth
+   $env:GDRIVE_FOLDER_ID = "your-folder-id"
+   $env:GDRIVE_SA_JSON = Get-Content path\to\sa.json -Raw
+   python scripts/upload_review_to_drive.py
+   ```
 
 ## 6. Give Gemini access
 
