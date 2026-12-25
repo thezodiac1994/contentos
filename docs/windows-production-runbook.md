@@ -47,7 +47,7 @@ python -m contentos.pipeline.run --force-restart <video-id>
 ### Good audio.m4a, wrong mux on master
 
 ```powershell
-python scripts/rerun_rendering.py <video-id>
+python scripts/rerun_rendering.py <video-id>   # ok from uploading or preflight (bypasses guard)
 python -m contentos.pipeline.run --force-restart <video-id>
 ```
 
