@@ -6,6 +6,7 @@ every step safe to repeat after the process is killed.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import shutil
 import subprocess
@@ -37,6 +38,8 @@ WPM_TOLERANCE = 0.10
 MAX_RENDER_ATTEMPTS = 3
 HOOK_RESERVE_S = 18.0  # room kept for a new opening and closing line of at most MAX_LINE_WORDS each
 MAX_LINE_WORDS = 20
+
+log = logging.getLogger("contentos.pipeline")
 
 
 class Line(BaseModel):
@@ -129,6 +132,33 @@ class Production:
 
     def voicing(self, ctx: Context) -> Advance:
         bible, cut, take = _bible(ctx), _cut(ctx), self._takes(ctx)
+        from contentos.pipeline.pipeline_wiring import (
+            cut_scenes_to_wiring,
+            make_script_rsi_gate,
+            pipeline_wiring_enabled,
+            run_pre_tts_preflight,
+            wiring_scenes_to_manifest_updates,
+        )
+
+        if pipeline_wiring_enabled():
+            rows = ctx.conn.execute(
+                "SELECT scene_no, composition_id, narration, props, citations, sfx, start_s, end_s "
+                "FROM scenes WHERE video_id = %s AND revision = %s ORDER BY scene_no",
+                (ctx.video["id"], cut.revision),
+            ).fetchall()
+            wired = cut_scenes_to_wiring([dict(r) for r in rows], target_wpm=float(bible["target_wpm"]))
+            pre = run_pre_tts_preflight(
+                wired,
+                script_rsi_gate=make_script_rsi_gate(target_wpm=float(bible["target_wpm"])),
+            )
+            if not pre.passed:
+                raise QualityFloor("pre-TTS wiring: " + (pre.prompt_feedback or "script gates failed")[:4000])
+            for scene_no, patch in wiring_scenes_to_manifest_updates(pre.scenes).items():
+                ctx.conn.execute(
+                    "UPDATE scenes SET narration = %s, sfx = %s WHERE video_id = %s AND revision = %s AND scene_no = %s",
+                    (patch["narration"], Jsonb(patch["sfx"]), ctx.video["id"], cut.revision, scene_no),
+                )
+            cut = timed(_cut(ctx))
         for scene in cut.scenes:
             voiced = self._voice(ctx, scene, bible, take)
             ctx.conn.execute("UPDATE scenes SET voice = %s WHERE video_id = %s AND revision = %s AND scene_no = %s",
@@ -225,6 +255,25 @@ class Production:
         video_id, bible = ctx.video["id"], _bible(ctx)
         ledger.verify(ctx.conn, video_id)
         cut = timed(_cut(ctx))
+        from contentos.pipeline.pipeline_wiring import pipeline_wiring_enabled, run_pre_render_visual_hook
+
+        if pipeline_wiring_enabled():
+            storyboard = [
+                {
+                    "scene_id": f"scene_{s.scene_no:02d}",
+                    "composition": s.composition_id,
+                    "remotion_props": s.props,
+                    "still": {"clipped_text": False, "slide_deck_look": False},
+                }
+                for s in cut.scenes
+            ]
+            vis = run_pre_render_visual_hook(storyboard)
+            if not vis.passed:
+                log.warning(
+                    "PR6 visual judge on video %s: %s",
+                    video_id,
+                    [f.rule_id for f in vis.faults],
+                )
         root = media_dir(video_id) / "render"
         root.mkdir(parents=True, exist_ok=True)
         ids = {r["scene_no"]: r["id"] for r in ctx.conn.execute(
@@ -352,6 +401,35 @@ class Production:
             (short and seconds > MAX_S, f"a Short of {seconds:.0f}s is over {MAX_S:.0f}s")) if failed]
         faults += [f"scene {s.scene_no}: {f}" for s in cut.scenes
                    for f in diagrams.map_faults(s.composition_id, s.props, self.places)]
+        from contentos.pipeline.pipeline_wiring import pipeline_wiring_enabled, run_post_render_production_hook
+
+        if pipeline_wiring_enabled():
+            sfx_events = []
+            for s in cut.scenes:
+                for cue in s.sfx or []:
+                    sfx_events.append(
+                        {"scene_id": f"scene_{s.scene_no:02d}", "cue_id": str(cue.name or "none").lower()}
+                    )
+            prod = run_post_render_production_hook(
+                {
+                    "keyframes": [
+                        {
+                            "scene_id": f"scene_{s.scene_no:02d}",
+                            "t_s": round(s.start_s, 2),
+                            "static_hold_s": round(static, 2),
+                        }
+                        for s in cut.scenes[:1]
+                    ],
+                    "sfx_events": sfx_events,
+                    "duration_s": seconds,
+                }
+            )
+            if not prod.passed:
+                from contentos.quality.faults import FaultSeverity
+
+                for f in prod.faults:
+                    if f.severity in (FaultSeverity.BLOCKER, FaultSeverity.ERROR):
+                        faults.append(f"production judge {f.rule_id}: {f.evidence}")
         ctx.conn.execute("INSERT INTO compliance_audits (video_id, gate, verdict, rule_version, findings) "
                          "VALUES (%s,'preflight',%s,%s,%s)",
                          (video_id, "fail" if faults else "pass", "preflight@1",
