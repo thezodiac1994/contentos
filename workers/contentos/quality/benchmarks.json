@@ -1,0 +1,127 @@
+{
+  "schema_version": 1,
+  "base_commit": "625dbd0",
+  "description": "Objective structural calibration ranges for ContentOS PR 2 quality judges across Aviation/Mega-Engineering (DesignMargin), Geography/Maps, and Space.",
+  "global": {
+    "hook_pacing": {
+      "tension_window_s": { "min": 3.0, "max": 8.0 },
+      "first_number_s": { "min": 8.0, "max": 18.0 },
+      "spoiler_free_window_s": { "min": 0.0, "max": 30.0 }
+    },
+    "visual_pacing": {
+      "state_change_interval_s": { "min": 3.0, "max": 5.5 },
+      "max_static_s": 5.0,
+      "custom_visual_ratio": { "min": 0.72, "max": 0.88 }
+    },
+    "narration": {
+      "wpm_overall": { "min": 140, "max": 165 },
+      "numbers_per_min": { "min": 2.5, "max": 4.5 },
+      "filler_max_ratio": 0.05
+    },
+    "sfx": {
+      "cues_per_min": { "min": 1.5, "max": 4.0 },
+      "max_consecutive_identical_cues": 2
+    },
+    "script_rules": {
+      "min_cited_numeric_anchors_per_tech_chapter": 2,
+      "max_on_screen_words": 12,
+      "banned_meta_phrases": [
+        "in this video",
+        "let's dive in",
+        "lets dive in",
+        "without further ado",
+        "smash that like button",
+        "don't forget to subscribe",
+        "you won't believe",
+        "before we get started",
+        "stay tuned until the end",
+        "as we just saw",
+        "to summarize what we covered"
+      ],
+      "spoiler_markers": [
+        "the answer is",
+        "the reason is",
+        "turns out",
+        "in the end",
+        "ultimately, it",
+        "the secret is",
+        "spoiler",
+        "that's why it passes",
+        "that's why it failed"
+      ],
+      "filler_words": [
+        "actually",
+        "basically",
+        "literally",
+        "really",
+        "very",
+        "just",
+        "kind of",
+        "sort of",
+        "pretty much",
+        "simply put"
+      ]
+    },
+    "production_qc": {
+      "max_av_drift_s": 0.75,
+      "max_identical_keyframe_run_s": 5.0,
+      "keyframe_similarity_threshold": 0.985,
+      "min_table_rows": 2,
+      "min_table_cols": 2,
+      "max_consecutive_same_layout": 2
+    }
+  },
+  "profiles": {
+    "aviation_mega_engineering": {
+      "brand": "DesignMargin",
+      "narration": {
+        "wpm": { "min": 135, "max": 160 },
+        "numbers_per_min": { "min": 2.5, "max": 4.5 },
+        "filler_max_ratio": 0.05
+      },
+      "visual_pacing": {
+        "state_change_interval_s": { "min": 3.0, "max": 5.5 },
+        "max_static_s": 5.0,
+        "custom_visual_ratio": { "min": 0.75, "max": 0.88 }
+      },
+      "sfx": {
+        "cues_per_min": { "min": 1.5, "max": 4.0 },
+        "max_consecutive_identical_cues": 2
+      }
+    },
+    "geography_maps": {
+      "brand": "GeographyMaps",
+      "narration": {
+        "wpm": { "min": 140, "max": 165 },
+        "numbers_per_min": { "min": 2.5, "max": 4.5 },
+        "filler_max_ratio": 0.05
+      },
+      "visual_pacing": {
+        "state_change_interval_s": { "min": 3.0, "max": 5.5 },
+        "max_static_s": 5.0,
+        "custom_visual_ratio": { "min": 0.72, "max": 0.88 }
+      },
+      "sfx": {
+        "cues_per_min": { "min": 1.5, "max": 4.0 },
+        "max_consecutive_identical_cues": 2
+      }
+    },
+    "space": {
+      "brand": "Space",
+      "narration": {
+        "wpm": { "min": 140, "max": 165 },
+        "numbers_per_min": { "min": 2.5, "max": 4.5 },
+        "filler_max_ratio": 0.05
+      },
+      "visual_pacing": {
+        "state_change_interval_s": { "min": 3.0, "max": 5.5 },
+        "max_static_s": 5.0,
+        "custom_visual_ratio": { "min": 0.72, "max": 0.88 }
+      },
+      "sfx": {
+        "cues_per_min": { "min": 1.5, "max": 4.0 },
+        "max_consecutive_identical_cues": 2
+      }
+    }
+  }
+}

@@ -32,6 +32,9 @@ dev = ["pytest>=8", "datamodel-code-generator>=0.26"]
 where = ["workers", "apps/api"]
 include = ["contentos*"]
 
+[tool.setuptools.package-data]
+contentos = ["quality/benchmarks.json"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests", "workers/contentos/ops/tests"]
 
