@@ -244,11 +244,38 @@ def retry(conn: psycopg.Connection, video_id) -> None:
             "UPDATE videos SET hold = NULL, hold_reason = NULL, quality_floor_approved_at = NULL "
             "WHERE id = %s RETURNING state",
             (video_id,)).fetchone()
+        if video is None:
+            raise ValueError(f"video not found: {video_id}")
         conn.execute("DELETE FROM job_steps WHERE video_id = %s AND (step LIKE 'retry:%%' OR status <> 'succeeded')",
                      (video_id,))
         conn.execute("DELETE FROM render_jobs WHERE video_id = %s AND status <> 'succeeded'", (video_id,))
         if video["state"] in GENERATOR_FOR:
             conn.execute("UPDATE videos SET state = %s WHERE id = %s", (GENERATOR_FOR[video["state"]], video_id))
+
+
+def wake_backoff(conn: psycopg.Connection, video_id=None) -> int:
+    """Clear retry_later and Defer timers so claim_video can take the video immediately."""
+    if video_id is None:
+        return conn.execute(
+            "UPDATE videos SET lease_owner = NULL, lease_expires_at = NULL "
+            "WHERE hold IS NULL AND lease_expires_at IS NOT NULL AND lease_expires_at > now()",
+        ).rowcount
+    return conn.execute(
+        "UPDATE videos SET lease_owner = NULL, lease_expires_at = NULL WHERE id = %s AND hold IS NULL",
+        (video_id,),
+    ).rowcount
+
+
+def force_restart(conn: psycopg.Connection, video_id) -> None:
+    """Local dev helper: UI Retry for a held video, then clear any claim backoff."""
+    row = conn.execute("SELECT hold FROM videos WHERE id = %s", (video_id,)).fetchone()
+    if row is None:
+        raise ValueError(f"video not found: {video_id}")
+    if row["hold"]:
+        retry(conn, video_id)
+    else:
+        wake_backoff(conn, video_id)
+    conn.execute("UPDATE videos SET lease_owner = NULL, lease_expires_at = NULL WHERE id = %s", (video_id,))
 
 
 NEXT_AFTER_QUALITY_APPROVE = {
