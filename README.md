@@ -50,6 +50,10 @@ make setup
 make label                  # http://localhost:8000/label
 ```
 
+Rendering needs Node.js, pnpm, and a `pnpm install` at the repo root (the worker shells out to Remotion under
+`packages/remotion`). `make setup` installs the JavaScript deps on Linux and macOS; on Windows install Node and
+pnpm yourself, then run `pnpm install` and `cd packages/remotion && pnpm exec remotion browser ensure`.
+
 `make label` keeps its database in `data/pg` and stops it when you press Ctrl-C. Set `DATABASE_URL`
 to use your own Postgres 15+ with pgvector instead.
 
