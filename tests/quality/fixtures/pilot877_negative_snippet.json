@@ -2,30 +2,81 @@
   "video_id": "877c549c-00ea-4eae-9abe-45ba483ae357",
   "revision": 17,
   "thesis": "The title is the claim this video tests.",
+  "pilot_notes": {
+    "full_video_whoosh_count": 17,
+    "source": "pilot877 post-render audit"
+  },
+  "baseline_bars": {
+    "uniqueness": { "score": 35, "threshold": 70 },
+    "script": { "score": 75.85, "threshold": 78 },
+    "hook_alignment": { "score": 60, "threshold": 80 },
+    "naturalness": { "score": 72, "threshold": 75 }
+  },
   "scenes": [
     {
       "scene_no": 1,
       "composition_id": "ColdOpen",
+      "duration_s": 24.9,
       "narration": "The title is the claim this video tests. We open with the central paradox of certification.",
-      "props": {"headline": "Test", "subhead": "x"},
-      "sfx": [{"name": "whoosh", "at_s": 0}]
+      "props": { "headline": "Test", "subhead": "x" },
+      "sfx": [{ "name": "whoosh", "at_s": 0 }]
     },
     {
       "scene_no": 2,
       "composition_id": "ColdOpen",
+      "duration_s": 6.0,
       "narration": "Another cold open beat that should not repeat the same composition back to back.",
-      "props": {"headline": "Test2", "subhead": "y"},
-      "sfx": [{"name": "whoosh", "at_s": 0}]
+      "props": { "headline": "Test2", "subhead": "y" },
+      "sfx": [{ "name": "whoosh", "at_s": 0 }]
+    },
+    {
+      "scene_no": 3,
+      "composition_id": "ChapterCard",
+      "duration_s": 21.5,
+      "narration": "The map is only the path through the containment test. In short, that means the test frame comes first.",
+      "props": { "headline": "Chapter 1" },
+      "sfx": [{ "name": "whoosh", "at_s": 0 }]
+    },
+    {
+      "scene_no": 4,
+      "composition_id": "Timeline",
+      "duration_s": 10.0,
+      "narration": "The engine moves through successive phases of certification review.",
+      "props": {
+        "events": [
+          { "label": "Early stage", "title": "Intake" },
+          { "label": "Later stage", "title": "Sign-off" }
+        ]
+      },
+      "sfx": [{ "name": "none", "at_s": 0 }]
+    },
+    {
+      "scene_no": 5,
+      "composition_id": "DiagramBuild",
+      "duration_s": 12.0,
+      "narration": "The fan case contains debris during blade release.",
+      "citations": ["https://www.faa.gov/aircraft/air_cert"],
+      "props": { "title": "Containment Ring", "callouts": ["Outer shroud", "Inner liner"] },
+      "sfx": [{ "name": "tick", "at_s": 0 }]
+    },
+    {
+      "scene_no": 6,
+      "composition_id": "ProcessSteps",
+      "duration_s": 48.0,
+      "narration": "Representative ProcessSteps runtime from pilot877 (13/19 scenes use generic templates).",
+      "props": { "steps": ["Intake", "Review", "Sign-off"] },
+      "sfx": [{ "name": "none", "at_s": 0 }]
     },
     {
       "scene_no": 13,
       "composition_id": "ComparisonTable",
-      "narration": "Plan versus reality in one row only.",
+      "duration_s": 30.6,
+      "narration": "Plan versus reality in one row only. That means the margin held.",
       "props": {
         "columns": ["Plan", "Reality"],
-        "rows": [{"label": "Contain it", "values": ["Yes", "Never burst"]}]
+        "rows": [{ "label": "Contain it", "values": ["Yes", "Never burst"] }]
       },
-      "sfx": [{"name": "whoosh", "at_s": 0}]
+      "sfx": [{ "name": "whoosh", "at_s": 0 }]
     }
   ]
 }
