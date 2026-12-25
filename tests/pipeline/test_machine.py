@@ -5,7 +5,15 @@ import time
 import pytest
 
 from contentos.db import ROOT
-from contentos.pipeline.machine import TransientError, Worker, force_restart, release_day_cap_holds, retry, wake_backoff
+from contentos.pipeline.machine import (
+    TransientError,
+    Worker,
+    force_restart,
+    force_revoice,
+    release_day_cap_holds,
+    retry,
+    wake_backoff,
+)
 
 from .seed import HANDLERS, fake_router, seed_video
 
@@ -149,6 +157,24 @@ def test_wake_backoff_lets_claim_run_immediately(conn):
     assert worker.run_once() is None
     assert wake_backoff(conn, vid) == 1
     assert worker.run_once() == "retry_later"
+
+
+def test_force_revoice_sends_preflight_video_back_to_voicing(conn):
+    vid = seed_video(conn)
+    conn.execute(
+        "UPDATE videos SET state = 'preflight', hold = 'provenance', "
+        "hold_reason = 'placeholder voice' WHERE id = %s",
+        (vid,),
+    )
+    conn.execute(
+        "INSERT INTO render_jobs (video_id, kind, composition_id, props_hash, status) "
+        "VALUES (%s,'scene','ColdOpen',repeat('b',64),'succeeded')",
+        (vid,),
+    )
+    force_revoice(conn, vid)
+    row = video(conn, vid)
+    assert row["state"] == "voicing" and row["hold"] is None
+    assert conn.execute("SELECT count(*) AS n FROM render_jobs WHERE video_id = %s", (vid,)).fetchone()["n"] == 0
 
 
 def test_force_restart_on_held_video_clears_hold_and_render_jobs(conn):
