@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
 from . import ffmpeg
 
-MAX_STATIC_S = 6.0
+MAX_STATIC_S = float(os.environ.get("CONTENTOS_MAX_STATIC_S", "6"))
 SAMPLE_FPS = 5
 # A visual change is this share of pixels moving by this many grey levels since the last change.
 # Comparing with the last change, not the previous frame, lets slow reveals add up while

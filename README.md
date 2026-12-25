@@ -15,6 +15,9 @@ make worker  # the real queue worker; resumes where it stopped
 python -m contentos.pipeline.run --force-restart <video-id>  # skip retry backoff (Retry if held)
 ```
 
+Windows worker and first-upload pitfalls: `docs/windows-production-runbook.md`.  
+Creative review via Gemini (Drive + GitHub): `docs/gemini-video-review.md`.
+
 ## Layout
 
 | Path | What it holds |

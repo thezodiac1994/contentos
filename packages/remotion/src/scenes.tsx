@@ -1,5 +1,5 @@
 import React from "react";
-import {AbsoluteFill, interpolate, useCurrentFrame} from "remotion";
+import {AbsoluteFill, interpolate, useCurrentFrame, useVideoConfig} from "remotion";
 import {AnnotatedIllustration} from "./blueprint";
 import {Body, Card, Headline, Rise, useBeat, useEnter, useTheme} from "./layout";
 import {RouteTrace} from "./route";
@@ -119,20 +119,37 @@ const Counter: React.FC<SceneProps["NumberCounter"]> = ({value, unit, label}) =>
 
 const Table: React.FC<SceneProps["ComparisonTable"]> = ({columns, rows}) => {
   const theme = useTheme();
-  const {active} = useBeat(rows.length);
+  const frame = useCurrentFrame();
+  const {fps} = useVideoConfig();
+  const {active, revealed} = useBeat(rows.length, 3.5);
+  const drift = Math.sin((frame / fps) * Math.PI * 0.5) * 5;
   const line: React.CSSProperties = {display: "grid", gridTemplateColumns: "1.2fr 1fr 1fr", gap: 20, alignItems: "center", padding: "32px 28px", borderRadius: 24};
   return (
-    <Box style={{gap: 20, textAlign: "center"}}>
+    <Box style={{gap: 20, textAlign: "center", transform: `translateY(${drift}px)`}}>
       <div style={{...line, color: theme.accent_alt}}>
         <span />
         {columns.map((c) => <Body key={c}>{c}</Body>)}
       </div>
-      {rows.map((row, i) => (
-        <div key={row.label} style={{...line, background: i === active ? theme.accent : theme.surface, color: i === active ? theme.background : theme.text}}>
-          <Body style={{textAlign: "left"}}>{row.label}</Body>
-          {row.values.map((v, j) => <Body key={j}>{v}</Body>)}
-        </div>
-      ))}
+      {rows.map((row, i) => {
+        const on = i === active;
+        const pulse = on ? 1 + 0.035 * Math.sin((frame / fps) * Math.PI * 1.2) : 1;
+        return (
+          <div
+            key={row.label}
+            style={{
+              ...line,
+              background: on ? theme.accent : theme.surface,
+              color: on ? theme.background : theme.text,
+              opacity: revealed(i) ? 1 : 0.35,
+              border: `4px solid ${on ? theme.accent_alt : theme.muted}`,
+              transform: `scale(${pulse})`,
+            }}
+          >
+            <Body style={{textAlign: "left"}}>{row.label}</Body>
+            {row.values.map((v, j) => <Body key={j}>{v}</Body>)}
+          </div>
+        );
+      })}
     </Box>
   );
 };
