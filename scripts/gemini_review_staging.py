@@ -24,6 +24,7 @@ INCLUDE_PATHS: tuple[str, ...] = (
     "docs/gemini-video-review.md",
     "docs/gemini-sync-setup.md",
     "docs/gemini-rsi-loop.md",
+    "docs/gemini-periodic-review.md",
     "STUDIO_STATE.md",
     "workers/contentos/quality/script_rsi.py",
 )

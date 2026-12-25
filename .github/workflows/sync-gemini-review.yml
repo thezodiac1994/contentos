@@ -19,6 +19,9 @@ on:
       - "scripts/gdrive_review.py"
       - ".github/workflows/sync-gemini-review.yml"
   workflow_dispatch:
+  schedule:
+    # Weekly Sunday 10:00 Pacific (18:00 UTC) — refresh contentos-code/ for Gemini
+    - cron: "0 18 * * 0"
 
 jobs:
   sync:
