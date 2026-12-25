@@ -9,7 +9,7 @@ sys_path = REPO / "scripts"
 import sys
 
 sys.path.insert(0, str(sys_path))
-from sync_gemini_review_to_drive import stage_review_tree  # noqa: E402
+from gemini_review_staging import stage_review_tree  # noqa: E402
 
 
 def test_stage_has_remotion_and_not_env():
