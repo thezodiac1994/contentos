@@ -32,9 +32,12 @@ export type SceneProps = {
   Outro: {title: string; kicker?: string};
   AnimatedChart: {title: string; bars: {label: string; value: number}[]};
   NumberCounter: {value: number; unit: string; label: string};
-  ComparisonTable: {columns: [string, string]; rows: {label: string; values: [string, string]}[]};
+  ComparisonTable: {
+    columns: [string, string];
+    rows: {label: string; values: [string, string]; start_s?: number; end_s?: number}[];
+  };
   Timeline: {title: string; events: {when: string; label: string}[]};
-  ProcessSteps: {title: string; steps: string[]};
+  ProcessSteps: {title: string; steps: (string | {text: string; start_s?: number; end_s?: number})[]};
   DiagramBuild: {title: string; nodes: string[]};
   MapJourney: {title: string; stops: string[]};
   KeyTerm: {term: string; definition: string};
