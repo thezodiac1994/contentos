@@ -2,6 +2,8 @@
 
 Use Gemini with **Google Drive** (master MP4) and optionally the **GitHub** connector (`gautam-shende/contentos`) for creative review and code-grounded fixes. This is **outside** the production worker: nothing runs automatically until you act on notes.
 
+**Automated code mirror:** pushes to `main` sync review-relevant sources into your Drive folder (`contentos-code/`). One-time setup: `docs/gemini-sync-setup.md`. Per-video context: `python scripts/export_review_bundle.py <video-id>`.
+
 ## What to upload
 
 1. Resolve the canonical master (not the largest file under `render/`):

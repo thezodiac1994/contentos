@@ -1,0 +1,35 @@
+name: Sync Gemini review to Drive
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "packages/remotion/src/**"
+      - "packages/contracts/schemas/**"
+      - "workers/contentos/router/**"
+      - "workers/contentos/pipeline/**"
+      - "workers/contentos/intake/**"
+      - "workers/contentos/quality/**"
+      - "docs/gemini-video-review.md"
+      - "docs/gemini-sync-setup.md"
+      - "STUDIO_STATE.md"
+      - "scripts/sync_gemini_review_to_drive.py"
+      - "scripts/gdrive_review.py"
+      - ".github/workflows/sync-gemini-review.yml"
+  workflow_dispatch:
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Drive client
+        run: pip install google-api-python-client google-auth
+      - name: Sync review code tree to Google Drive
+        env:
+          GDRIVE_SA_JSON: ${{ secrets.GDRIVE_SA_JSON }}
+          GDRIVE_FOLDER_ID: ${{ secrets.GDRIVE_FOLDER_ID }}
+        run: python scripts/sync_gemini_review_to_drive.py
