@@ -266,6 +266,31 @@ def wake_backoff(conn: psycopg.Connection, video_id=None) -> int:
     ).rowcount
 
 
+def force_revoice(conn: psycopg.Connection, video_id) -> None:
+    """Send a video back to ``voicing`` after changing TTS (e.g. placeholder → ElevenLabs).
+
+    The state machine has no legal ``preflight`` → ``voicing`` edge; this clears holds and render
+    checkpoints so the worker can re-synthesize, re-master, and re-render.
+    """
+    row = conn.execute("SELECT id FROM videos WHERE id = %s", (video_id,)).fetchone()
+    if row is None:
+        raise ValueError(f"video not found: {video_id}")
+    with conn.transaction():
+        conn.execute("SELECT set_config('contentos.actor', 'force_revoice', true)")
+        conn.execute("ALTER TABLE videos DISABLE TRIGGER guard_video")
+        conn.execute(
+            "UPDATE videos SET hold = NULL, hold_reason = NULL, quality_floor_approved_at = NULL, "
+            "state = 'voicing', master_object_key = NULL, master_sha256 = NULL WHERE id = %s",
+            (video_id,))
+        conn.execute("ALTER TABLE videos ENABLE TRIGGER guard_video")
+        conn.execute("DELETE FROM render_jobs WHERE video_id = %s", (video_id,))
+        conn.execute(
+            "DELETE FROM job_steps WHERE video_id = %s AND (step LIKE 'voice:%%' OR status <> 'succeeded')",
+            (video_id,),
+        )
+    conn.execute("UPDATE videos SET lease_owner = NULL, lease_expires_at = NULL WHERE id = %s", (video_id,))
+
+
 def force_restart(conn: psycopg.Connection, video_id) -> None:
     """Local dev helper: UI Retry for a held video, then clear any claim backoff."""
     row = conn.execute("SELECT hold FROM videos WHERE id = %s", (video_id,)).fetchone()

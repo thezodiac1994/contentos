@@ -33,7 +33,7 @@ from contentos.ops.service import OpsService
 from contentos.ops.telegram import TelegramChannelAdapter, TelegramConfig
 from contentos.pipeline.elevenlabs import ElevenLabsTTS
 from contentos.pipeline.handlers import Pipeline
-from contentos.pipeline.machine import Worker, force_restart, release_day_cap_holds, wake_backoff
+from contentos.pipeline.machine import Worker, force_restart, force_revoice, release_day_cap_holds, wake_backoff
 from contentos.pipeline.production import Production
 from contentos.router.factory import build_router
 from contentos.storage import object_store_from_env
@@ -143,14 +143,21 @@ def main(argv: list[str] | None = None) -> None:
         help="clear claim backoff (all videos, or one id: Retry if held, then wake)",
     )
     parser.add_argument("--once", action="store_true", help="run at most one claim/step, then exit")
+    parser.add_argument(
+        "--revoice", metavar="VIDEO_ID",
+        help="send a video back to voicing (set CONTENTOS_TTS=elevenlabs first), then start the worker",
+    )
     args = parser.parse_args(argv)
     stop = threading.Event()
     for name in (signal.SIGINT, signal.SIGTERM):
         signal.signal(name, lambda *_: stop.set())
     url = db.database_url()
     db.migrate(url)
-    if args.force_restart is not None:
-        with db.connect(url) as conn:
+    with db.connect(url) as conn:
+        if args.revoice:
+            force_revoice(conn, args.revoice)
+            log.info("revoice: video %s is back at voicing; start worker with CONTENTOS_TTS=elevenlabs", args.revoice)
+        if args.force_restart is not None:
             if args.force_restart == "":
                 n = wake_backoff(conn)
                 log.info("force-restart: cleared backoff on %s video(s) (held videos unchanged)", n)
