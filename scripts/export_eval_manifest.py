@@ -26,11 +26,13 @@ from contentos.pipeline.pipeline_wiring import cut_scenes_to_wiring  # noqa: E40
 
 def _target_wpm(conn, video_id: str) -> float:
     row = conn.execute(
-        "SELECT c.target_wpm FROM videos v "
-        "JOIN channels c ON c.id = v.channel_id WHERE v.id = %s",
+        "SELECT sbv.bible FROM videos v "
+        "JOIN show_bible_versions sbv ON sbv.id = v.show_bible_version_id "
+        "WHERE v.id = %s",
         (video_id,),
     ).fetchone()
-    return float(row["target_wpm"]) if row and row.get("target_wpm") is not None else 160.0
+    bible = (row["bible"] if row else None) or {}
+    return float(bible.get("target_wpm") or 160.0)
 
 
 def export_revision(video_id: str, revision: int) -> dict:
