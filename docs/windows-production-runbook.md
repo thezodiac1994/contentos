@@ -13,6 +13,25 @@ $env:CONTENTOS_ALIGNER = "whisperx"
 $py = ".\.venv\Scripts\python.exe"
 ```
 
+### PR6 live quality wiring (optional)
+
+Set before `python -m contentos.pipeline.run` when you want deletion critic, SFX policy, `script_rsi@2`, and `judges_v2` on the real voicing/render/preflight path:
+
+```powershell
+$env:CONTENTOS_PIPELINE_WIRING = "1"
+```
+
+Export manifests for `eval_episode_delta.py` (includes estimated `max_static_hold_s` from props):
+
+```powershell
+$env:PYTHONPATH = "workers;."
+python scripts/export_eval_manifest.py <video-id> --revision 17 -o out/eval/pilot_877_rev17.json
+python scripts/export_eval_manifest.py <video-id> --latest -o out/eval/candidate.json
+python scripts/eval_episode_delta.py --baseline out/eval/pilot_877_rev17.json --candidate out/eval/candidate.json
+```
+
+For a **script-only** candidate (no new ElevenLabs): run the worker through **scripting → script_critique** on a **new** queued video (or until `scenes` gains a higher `revision`), export `--latest`, run eval, then continue to voicing only if the delta passes.
+
 ## Watch progress
 
 ```powershell

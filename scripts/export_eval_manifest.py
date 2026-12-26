@@ -15,6 +15,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(_REPO_ROOT / "workers") not in sys.path:
@@ -22,6 +23,52 @@ if str(_REPO_ROOT / "workers") not in sys.path:
 
 from contentos.db import connect  # noqa: E402
 from contentos.pipeline.pipeline_wiring import cut_scenes_to_wiring  # noqa: E402
+
+
+def visual_cue_count(composition_id: str, props: dict[str, Any] | None) -> int:
+    """Heuristic count of distinct visual beats in a scene (for static-hold estimation)."""
+    p = props or {}
+    cid = composition_id or ""
+    if cid == "ProcessSteps":
+        return max(1, len(p.get("steps") or []))
+    if cid == "ComparisonTable":
+        rows = p.get("rows") or []
+        cols = p.get("columns") or []
+        return max(1, len(rows), len(cols))
+    if cid == "MapJourney":
+        return max(1, len(p.get("stops") or p.get("nodes") or []))
+    if cid in ("DiagramBuild", "AnnotatedIllustration"):
+        n = len(p.get("callouts") or p.get("layers") or p.get("parts") or p.get("elements") or [])
+        return max(1, n, len(p.get("readouts") or []))
+    if cid == "KineticType":
+        return max(1, len(p.get("lines") or p.get("events") or []))
+    if cid == "RouteTrace":
+        return max(1, len(p.get("places") or []))
+    for key in ("bullets", "beats", "events", "nodes"):
+        items = p.get(key) or []
+        if items:
+            return max(1, len(items))
+    return 1
+
+
+def estimate_max_static_hold_s(duration_s: float, visual_cue_count: int) -> float:
+    """Upper-bound static segment length when cues are evenly spread across the scene."""
+    if duration_s <= 0:
+        return 0.0
+    return round(duration_s / max(1, visual_cue_count), 2)
+
+
+def enrich_scene_for_eval(
+    scene: dict[str, Any],
+    *,
+    composition_id: str,
+    props: dict[str, Any] | None,
+) -> None:
+    cues = visual_cue_count(composition_id, props)
+    duration = float(scene.get("duration_s") or 0.0)
+    scene["max_static_hold_s"] = estimate_max_static_hold_s(duration, cues)
+    scene["state_changes"] = max(0, cues - 1)
+    scene["remotion_props"] = dict(props or {})
 
 
 def _target_wpm(conn, video_id: str) -> float:
@@ -39,16 +86,26 @@ def export_revision(video_id: str, revision: int) -> dict:
     with connect() as conn:
         wpm = _target_wpm(conn, video_id)
         rows = conn.execute(
-            "SELECT scene_no, start_s, end_s, composition_id, narration, sfx, citations "
+            "SELECT scene_no, start_s, end_s, composition_id, narration, sfx, citations, props "
             "FROM scenes WHERE video_id = %s AND revision = %s ORDER BY scene_no",
             (video_id, revision),
         ).fetchall()
     if not rows:
         raise SystemExit(f"No scenes for video {video_id} revision {revision}")
+    raw = [dict(r) for r in rows]
+    wired = cut_scenes_to_wiring(raw, target_wpm=wpm)
+    by_no = {int(r["scene_no"]): r for r in raw}
+    for scene in wired:
+        row = by_no[int(scene["scene_no"])]
+        enrich_scene_for_eval(
+            scene,
+            composition_id=str(row.get("composition_id") or ""),
+            props=row.get("props"),
+        )
     return {
         "episode_id": f"{video_id}-rev{revision}",
         "revision": revision,
-        "scenes": cut_scenes_to_wiring([dict(r) for r in rows], target_wpm=wpm),
+        "scenes": wired,
     }
 
 
